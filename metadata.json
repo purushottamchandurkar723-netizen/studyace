@@ -1,0 +1,6 @@
+{
+  "name": "VidyPath",
+  "description": "A comprehensive CBSE Class 10 educational app with AI doubt solving, study planning, quizzes, and board test simulation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

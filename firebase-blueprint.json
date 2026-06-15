@@ -1,0 +1,213 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores user preferences and basic info",
+      "type": "object",
+      "properties": {
+        "level": { "type": "string", "enum": ["weak", "average", "strong"] },
+        "time": { "type": "number", "description": "Daily study time in minutes" },
+        "secondLanguage": { "type": "string", "enum": ["hindi", "hindi_b", "marathi"], "description": "User's chosen elective language" },
+        "name": { "type": "string", "description": "The student's full name" },
+        "class": { "type": "string", "description": "The student's class (e.g., CBSE Class 10)" },
+        "school": { "type": "string", "description": "The student's school (optional)" },
+        "photoURL": { "type": "string", "description": "The student's profile photo URL" },
+        "streak": {
+          "type": "object",
+          "description": "User's study streak counter and last active date",
+          "properties": {
+            "count": { "type": "number" },
+            "lastActiveDate": { "type": "string" }
+          }
+        },
+        "role": { "type": "string", "enum": ["student", "teacher", "owner"], "description": "The user's assigned role" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["level", "time", "role"]
+    },
+    "AdaptivePlan": {
+      "title": "Study Plan",
+      "description": "The current roadmap and daily tasks",
+      "type": "object",
+      "properties": {
+        "roadmap": { "type": "array" },
+        "today_plan": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Mistake": {
+      "title": "Mistake Entry",
+      "description": "Tracking user mistakes for adaptive learning",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "question": { "type": "string" },
+        "userAnswer": { "type": "string" },
+        "correctAnswer": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Progress": {
+      "title": "Topic Progress",
+      "description": "Tracks performance per chapter",
+      "type": "object",
+      "properties": {
+        "subjectKey": { "type": "string" },
+        "chapterName": { "type": "string" },
+        "bestScore": { "type": "number" },
+        "lastScore": { "type": "number" },
+        "totalOut": { "type": "number" },
+        "attempts": { "type": "number" },
+        "lastDate": { "type": "string" }
+      }
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "AI-generated or user-created study flashcards",
+      "type": "object",
+      "properties": {
+        "front": { "type": "string" },
+        "back": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "tags": { "type": "array" },
+        "nextReview": { "type": "string", "format": "date-time" },
+        "interval": { "type": "number" },
+        "ease": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["front", "back", "subject", "chapter"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "A single message in the AI Tutor chat",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "content", "timestamp"]
+    },
+    "LeaderboardEntry": {
+      "title": "Leaderboard Entry",
+      "description": "User ranking registration for class 10 toppers board",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "streakCount": { "type": "number" },
+        "quizzesPassed": { "type": "number" },
+        "avgScore": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "streakCount", "quizzesPassed", "avgScore", "totalPoints"]
+    },
+    "SyncItem": {
+      "title": "Sync Item",
+      "description": "Generic key-value storage for client-side state of folders/settings to support automatic cloud synchronization",
+      "type": "object",
+      "properties": {
+        "value": { "type": "string", "description": "JSON stringified value representation of any storage key" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "The server-recorded update time" }
+      },
+      "required": ["value"]
+    },
+    "Feedback": {
+      "title": "User Feedback",
+      "description": "User-submitted suggestions, bug reports, and features request",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "The custom Firebase UID of the submitting user" },
+        "userEmail": { "type": "string", "description": "The email of the submitting user (optional)" },
+        "category": { "type": "string", "enum": ["feedback", "bug", "feature", "support"], "description": "Type of submittable report" },
+        "message": { "type": "string", "description": "The text feedback message" },
+        "appVersion": { "type": "string", "description": "The current version tag of the client application" },
+        "screenshot": { "type": "string", "description": "Optional highly optimized compressed base64 JPEG screenshot attachment string" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Record submission server timestamp" }
+      },
+      "required": ["userId", "category", "message", "timestamp"]
+    },
+    "Lecture": {
+      "title": "Uploaded Lecture",
+      "description": "Educational lecture uploaded by a Teacher or Owner",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "subject", "chapter", "authorId", "authorName"]
+    },
+    "CustomTest": {
+      "title": "Created Test",
+      "description": "Custom MCQ test created by a Teacher or Owner",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapterName": { "type": "string" },
+        "questions": { "type": "array" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "chapterName", "questions", "authorId", "authorName"]
+    }
+  },
+  "firestore": {
+    "/feedbacks/{feedbackId}": {
+      "schema": "Feedback",
+      "description": "Direct feedback pipeline to product admins and logs"
+    },
+    "/leaderboard/{userId}": {
+      "schema": "LeaderboardEntry",
+      "description": "Global user rankings based on streak and quiz totals"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User preferences"
+    },
+    "/users/{userId}/plans/current": {
+      "schema": "AdaptivePlan",
+      "description": "User's current study plan"
+    },
+    "/users/{userId}/mistakes/{mistakeId}": {
+      "schema": "Mistake",
+      "description": "User's mistake book"
+    },
+    "/users/{userId}/progress/{progressId}": {
+      "schema": "Progress",
+      "description": "User's progress tracking"
+    },
+    "/users/{userId}/flashcards/{flashcardId}": {
+      "schema": "Flashcard",
+      "description": "User's study flashcards for spaced repetition"
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "User's AI Tutor conversation history"
+    },
+    "/users/{userId}/syncData/{key}": {
+      "schema": "SyncItem",
+      "description": "Real-time background synced client data nodes (mistakes, planner, mastery, quiz progress)"
+    },
+    "/lectures/{lectureId}": {
+      "schema": "Lecture",
+      "description": "Shared educational video and notes uploaded by educators"
+    },
+    "/customTests/{testId}": {
+      "schema": "CustomTest",
+      "description": "Mock papers or practice tests constructed by educators"
+    }
+  }
+}

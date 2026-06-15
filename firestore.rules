@@ -1,0 +1,224 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn(); }
+    function isOwner(userId) { return isVerified() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isNum(val) { return val is int || val is float; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isOwnerRole() {
+      return isVerified() && getRole() == 'owner';
+    }
+    function isTeacherRole() {
+      return isVerified() && getRole() == 'teacher';
+    }
+
+    function isOwnerEmail() {
+      return isVerified() && 
+             'email' in request.auth.token && 
+             (request.auth.token.email == 'purushottamchandurkar723@gmail.com' || 
+              request.auth.token.email == 'prasadchandurkar5@gmail.com' || 
+              request.auth.token.email == 'dustf154@gmail.com' ||
+              request.auth.token.email == 'Purushottamchandurkar723@gmail.com' ||
+              request.auth.token.email == 'Prasadchandurkar5@gmail.com' ||
+              request.auth.token.email == 'Dustf154@gmail.com');
+    }
+
+    // Validation Blueprints
+    function isValidUser(data) {
+      return (!('level' in data) || (data['level'] is string && data['level'] in ['weak', 'average', 'strong'])) &&
+             (!('time' in data) || (isNum(data['time']) && data['time'] >= 0 && data['time'] <= 1440)) &&
+             (!('secondLanguage' in data) || data['secondLanguage'] is string) &&
+             (!('name' in data) || data['name'] is string) &&
+             (!('class' in data) || data['class'] is string) &&
+             (!('school' in data) || data['school'] is string) &&
+             (!('photoURL' in data) || data['photoURL'] is string) &&
+             (!('role' in data) || (data['role'] is string && data['role'] in ['student', 'teacher', 'owner'])) &&
+             (!('streak' in data) || (
+               data['streak'] is map &&
+               (!('count' in data['streak']) || isNum(data['streak']['count'])) &&
+               (!('lastActiveDate' in data['streak']) || data['streak']['lastActiveDate'] is string)
+             ));
+    }
+
+    function isValidAdaptivePlan(data) {
+      return 'roadmap' in data && data['roadmap'] is list &&
+             'today_plan' in data && data['today_plan'] is map;
+    }
+
+    function isValidMistake(data) {
+      return 'subject' in data && data['subject'] is string && data['subject'].size() <= 100 &&
+             'chapterName' in data && data['chapterName'] is string &&
+             'question' in data && data['question'] is string && data['question'].size() <= 2000 &&
+             'correctAnswer' in data &&
+             'practiced' in data &&
+             'date' in data;
+    }
+
+    // Progress
+    function isValidProgress(data) {
+      return 'subjectKey' in data && 'chapterName' in data &&
+             'bestScore' in data && isNum(data['bestScore']) &&
+             'lastScore' in data && isNum(data['lastScore']) &&
+             'totalOut' in data && 'attempts' in data && 'lastDate' in data;
+    }
+
+    function isValidFlashcard(data) {
+      return 'front' in data && data['front'] is string && data['front'].size() <= 2000 &&
+             'back' in data && data['back'] is string && data['back'].size() <= 2000 &&
+             'subject' in data && 'chapter' in data;
+    }
+
+    function isValidChatMessage(data) {
+      return 'role' in data && data['role'] in ['user', 'assistant'] &&
+             'content' in data && data['content'] is string && data['content'].size() <= 4000 &&
+             'timestamp' in data;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return 'userId' in data && data['userId'] == request.auth.uid &&
+             'displayName' in data && data['displayName'] is string && data['displayName'].size() <= 100 &&
+             'photoURL' in data && data['photoURL'] is string && data['photoURL'].size() <= 600 &&
+             'streakCount' in data && isNum(data['streakCount']) &&
+             'quizzesPassed' in data && isNum(data['quizzesPassed']) &&
+             'avgScore' in data && isNum(data['avgScore']) &&
+             'totalPoints' in data && isNum(data['totalPoints']) &&
+             'updatedAt' in data;
+    }
+
+    function isValidSyncData(data) {
+      return 'value' in data && data['value'] is string && data['value'].size() <= 1048576 &&
+             'updatedAt' in data && data['updatedAt'] == request.time;
+    }
+
+    function isValidFeedback(data) {
+      return 'userId' in data && data['userId'] == request.auth.uid &&
+             'category' in data && data['category'] in ['feedback', 'bug', 'feature', 'support'] &&
+             'message' in data && data['message'] is string && data['message'].size() <= 4000 &&
+             (!('screenshot' in data) || (data['screenshot'] is string && data['screenshot'].size() <= 1048576)) &&
+             (!('appVersion' in data) || (data['appVersion'] is string && data['appVersion'].size() <= 32)) &&
+             (!('userEmail' in data) || (data['userEmail'] is string && data['userEmail'].size() <= 200)) &&
+             'timestamp' in data && data['timestamp'] == request.time;
+    }
+
+    function isValidLecture(data) {
+      return 'title' in data && data['title'] is string && data['title'].size() <= 200 &&
+             'description' in data && data['description'] is string &&
+             'subject' in data && data['subject'] is string &&
+             'chapter' in data && data['chapter'] is string &&
+             'authorId' in data && data['authorId'] == request.auth.uid;
+    }
+
+    function isValidCustomTest(data) {
+      return 'title' in data && data['title'] is string && data['title'].size() <= 200 &&
+             'subject' in data && data['subject'] is string &&
+             'chapterName' in data && data['chapterName'] is string &&
+             'questions' in data && data['questions'] is list &&
+             'authorId' in data && data['authorId'] == request.auth.uid;
+    }
+
+    // Collection Rules
+    match /feedbacks/{feedbackId} {
+      allow get, list: if isVerified() && (isOwnerEmail() || isOwnerRole());
+      allow create: if isVerified() && isValidId(feedbackId) && isValidFeedback(incoming());
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isVerified();
+      allow list: if isVerified() && resource.data.userId is string;
+      allow create: if isOwner(userId) && isValidId(userId) && isValidLeaderboardEntry(incoming()) && (
+        !('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time
+      );
+      allow update: if isOwner(userId) && isValidLeaderboardEntry(incoming()) && (
+        !('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time || !('updatedAt' in existing()) || incoming()['updatedAt'] == existing()['updatedAt']
+      );
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+      allow list: if isOwnerRole() || isTeacherRole();
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming()) &&
+                    (incoming().role == 'student' || (incoming().role == 'owner' && isOwnerEmail())) &&
+                    (!('createdAt' in incoming()) || incoming()['createdAt'] == request.time) &&
+                    (!('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time);
+      allow update: if (isOwner(userId) && isValidUser(incoming()) && 
+                    (incoming().role == existing().role || (incoming().role == 'owner' && isOwnerEmail()))) || 
+                    (isOwnerRole() && isValidUser(incoming()));
+      allow delete: if isOwnerRole();
+
+      match /plans/current {
+        allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+        allow create: if isOwner(userId) && isValidAdaptivePlan(incoming()) &&
+                      (!('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time);
+        allow update: if isOwner(userId) && isValidAdaptivePlan(incoming()) && (
+                      !('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time || !('updatedAt' in existing()) || incoming()['updatedAt'] == existing()['updatedAt']
+                    );
+        allow delete: if isOwner(userId);
+      }
+
+      match /mistakes/{mistakeId} {
+        allow get, list: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+        allow create: if isOwner(userId) && isValidMistake(incoming()) && isValidId(mistakeId);
+        allow update: if isOwner(userId) && isValidMistake(incoming()) && isValidId(mistakeId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /progress/{progressId} {
+        allow get, list: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+        allow create: if isOwner(userId) && isValidProgress(incoming()) && isValidId(progressId);
+        allow update: if isOwner(userId) && isValidProgress(incoming()) && isValidId(progressId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /flashcards/{cardId} {
+        allow get, list: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+        allow create: if isOwner(userId) && isValidFlashcard(incoming()) && isValidId(cardId);
+        allow update: if isOwner(userId) && isValidFlashcard(incoming()) && isValidId(cardId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /chatMessages/{messageId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidChatMessage(incoming()) && isValidId(messageId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /syncData/{key} {
+        allow get, list: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+        allow create: if isOwner(userId) && isValidId(key) && isValidSyncData(incoming());
+        allow update: if isOwner(userId) && isValidId(key) && isValidSyncData(incoming());
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /lectures/{lectureId} {
+      allow get, list: if isVerified();
+      allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(lectureId) && isValidLecture(incoming()) &&
+                    (!('createdAt' in incoming()) || incoming()['createdAt'] == request.time);
+      allow update: if (isOwnerRole() || isTeacherRole()) && isValidLecture(incoming()) &&
+                    (!('createdAt' in incoming()) || !('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+      allow delete: if isOwnerRole() || isTeacherRole();
+    }
+
+    match /customTests/{testId} {
+      allow get, list: if isVerified();
+      allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(testId) && isValidCustomTest(incoming()) &&
+                    (!('createdAt' in incoming()) || incoming()['createdAt'] == request.time);
+      allow update: if (isOwnerRole() || isTeacherRole()) && isValidCustomTest(incoming()) &&
+                    (!('createdAt' in incoming()) || !('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+      allow delete: if isOwnerRole() || isTeacherRole();
+    }
+  }
+}

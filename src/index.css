@@ -1,0 +1,88 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:ital,wght@0,700;1,700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", serif;
+
+  --color-orange: #FF6B00;
+  --color-orange-lt: #FFF3E8;
+  --color-orange-mid: #FFE0C5;
+  --color-orange-dark: #CC5500;
+
+  --color-bg: #F7F4F0;
+  --color-surface: #FFFFFF;
+  --color-surface2: #FAF8F5;
+  --color-ink: #1A1410;
+  --color-ink2: #5C5048;
+  --color-ink3: #9E9188;
+  --color-border: #EDE8E1;
+
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+}
+
+[data-theme="dark"] {
+  --color-bg: #0F0D0B;
+  --color-surface: #1C1916;
+  --color-surface2: #231F1B;
+  --color-ink: #F0EBE3;
+  --color-ink2: #B5A89A;
+  --color-ink3: #7A6E64;
+  --color-border: #2E2924;
+
+  --color-orange-lt: #2A1800;
+  --color-orange-mid: #3D2200;
+}
+
+body {
+  @apply bg-bg text-ink font-sans antialiased min-h-screen;
+}
+
+.screen {
+  @apply hidden;
+}
+
+.screen.active {
+  @apply block;
+  animation: screenIn 0.18s ease-out both;
+}
+
+@keyframes screenIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes typingBounce {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-50%); }
+}
+
+/* 3D Card Animation Utilities */
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
