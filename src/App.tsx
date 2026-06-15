@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { SUBJECTS } from './constants';
 import { ProgressRecord, Mistake } from './types';
 import { loadItem, saveItem } from './lib/utils';
@@ -267,6 +268,7 @@ export default function App() {
   return (
     <AuthProvider>
       <AppInner />
+      <SpeedInsights />
     </AuthProvider>
   );
 }
