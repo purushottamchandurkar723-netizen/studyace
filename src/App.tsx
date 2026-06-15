@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { SUBJECTS } from './constants';
 import { ProgressRecord, Mistake } from './types';
 import { loadItem, saveItem } from './lib/utils';
@@ -259,6 +260,8 @@ function AppInner() {
       {isAuthModalOpen && (
         <AuthModal onClose={() => setAuthModalOpen(false)} />
       )}
+      
+      <Analytics />
     </div>
   );
 }
