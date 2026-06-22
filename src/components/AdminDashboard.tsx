@@ -11,14 +11,16 @@ import {
   CheckCircle2, AlertTriangle, ShieldCheck, Database, RefreshCw, 
   Flame, BookOpen, Clock, Activity, Settings, TrendingUp, Info,
   Mail, Sparkles, Image as ImageIcon, Eye, X, Plus, Trash, Check, 
-  UserCheck, GraduationCap, ShieldAlert, Award
+  UserCheck, GraduationCap, ShieldAlert, Award, Download, Server
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, PieChart as RechartsPieChart, Pie, Cell, BarChart as RechartsBarChart, Bar, Legend } from 'recharts';
 import { getRealAnalytics, getSimulatedAnalytics, isUserAdmin, AnalyticsEvent } from '../services/analytics';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../lib/firebase';
-import { collection, getDocs, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
+import { useSettings } from '../context/SettingsContext';
+import { useVersion } from '../context/VersionContext';
+import { db, collection, getDocs, doc, setDoc, deleteDoc, query, orderBy, initializeApp, getAuth, createUserWithEmailAndPassword, updateProfile, signOut } from '../lib/firebase';
 import { SUBJECTS } from '../constants';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 interface AdminDashboardProps {
   navigateTo: (s: Screen) => void;
@@ -27,6 +29,8 @@ interface AdminDashboardProps {
 
 export default function AdminDashboard({ navigateTo, showToast }: AdminDashboardProps) {
   const { user, profile } = useAuth();
+  const { settings, updateSettings } = useSettings();
+  const { versionSettings, updateVersionSettings } = useVersion();
   const userRole = profile?.role || 'student';
 
   // Sub-tabs list per role
@@ -118,7 +122,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       userId: 'st_29481',
       userEmail: 'karan.johri@yahoo.co.in',
       category: 'feedback',
-      message: 'The AI Tutor Desk is stunningly fast. It instantly cleared up my doubts on Carbon and its Compounds. Kudos to the creators of VidyPath!',
+      message: 'The VidyaGuru Desk is stunningly fast. It instantly cleared up my doubts on Carbon and its Compounds. Kudos to the creators of VidyPath!',
       appVersion: 'v2.4.1',
       timestampStr: new Date(Date.now() - 3600000 * 24).toLocaleString(),
       screenshot: null
@@ -198,6 +202,18 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     }
   };
 
+  const handleUpdatePlan = async (targetUid: string, nextPlan: 'free' | 'premium') => {
+    try {
+      const userRef = doc(db, 'users', targetUid);
+      await setDoc(userRef, { plan: nextPlan, updatedAt: new Date().toISOString() }, { merge: true });
+      showToast(`⚡ User plan updated to ${nextPlan}!`);
+      fetchUsers();
+    } catch (err) {
+      console.error(err);
+      showToast("❌ Plan update failed.");
+    }
+  };
+
   // Create and Register a New Teacher
   const handleCreateTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,12 +229,8 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     setRegisteringTeacher(true);
     let secondaryApp = null;
     try {
-      const { initializeApp } = await import('firebase/app');
-      const { getAuth, createUserWithEmailAndPassword, updateProfile, signOut } = await import('firebase/auth');
-      const firebaseConfig = await import('../../firebase-applet-config.json');
-
       const secondaryAppName = `teacher-registration-${Date.now()}`;
-      secondaryApp = initializeApp(firebaseConfig.default || firebaseConfig, secondaryAppName);
+      secondaryApp = initializeApp((firebaseConfig as any).default || firebaseConfig, secondaryAppName);
       const secondaryAuth = getAuth(secondaryApp);
 
       const credential = await createUserWithEmailAndPassword(secondaryAuth, newTeacherEmail.trim(), newTeacherPassword);
@@ -495,7 +507,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
         mostUsedFeatures: realStats.mostUsedFeatures.length > 0 
           ? realStats.mostUsedFeatures 
           : [
-              { name: 'AI Tutor Desk', count: realStats.eventsCount ? Math.round(realStats.eventsCount * 0.45) : 0, value: 45, color: '#f97316' },
+              { name: 'VidyaGuru Desk', count: realStats.eventsCount ? Math.round(realStats.eventsCount * 0.45) : 0, value: 45, color: '#f97316' },
               { name: 'Smart Practice Book', count: realStats.quizAttempts * 2, value: 30, color: '#3b82f6' },
               { name: 'Spaced Revision Center', count: realStats.revisionsCompleted, value: 15, color: '#10b981' }
             ],
@@ -578,6 +590,28 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       <div className="flex border-b border-border mb-8 overflow-x-auto pr-1 gap-1">
         {userRole === 'owner' && (
           <>
+            <button
+              onClick={() => { setActiveTab('versions'); }}
+              className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                activeTab === 'versions'
+                  ? 'border-orange text-orange font-bold'
+                  : 'border-transparent text-ink3 hover:text-ink'
+              }`}
+            >
+              <Download className="w-4 h-4" />
+              App Version
+            </button>
+            <button
+              onClick={() => setActiveTab('owner-controls')}
+              className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                activeTab === 'owner-controls'
+                  ? 'border-orange text-orange font-bold'
+                  : 'border-transparent text-ink3 hover:text-ink'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+              Owner Controls
+            </button>
             <button
               onClick={() => setActiveTab('analytics')}
               className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
@@ -1168,7 +1202,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                       <th className="py-3 px-4">Student Profile Context</th>
                       <th className="py-3 px-4">Contact UID Context</th>
                       <th className="py-3 px-4">Level & Preference</th>
-                      <th className="py-3 px-4">Operational Role</th>
+                      <th className="py-3 px-4">Plan & Role</th>
                       <th className="py-3 px-4 text-right">Administrative Actions</th>
                     </tr>
                   </thead>
@@ -1200,17 +1234,47 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                           </span>
                           <div className="text-[9px] text-ink3 font-bold uppercase tracking-wide mt-1.5 font-mono">Daily target: {usr.time || 60}m</div>
                         </td>
-                        <td className="py-4 px-4 text-left">
-                          <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                            usr.role === 'owner' ? 'bg-orange-mid text-orange border-orange/40' :
-                            usr.role === 'teacher' ? 'bg-teal-50 text-teal-600 border-teal-200' :
-                            'bg-surface2 text-ink3 border-border/80'
-                          }`}>
-                            {usr.role || 'student'}
-                          </span>
+                        <td className="py-4 px-4 text-left space-y-1.5">
+                          <div>
+                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                              usr.role === 'owner' ? 'bg-orange-mid text-orange border-orange/40' :
+                              usr.role === 'teacher' ? 'bg-teal-50 text-teal-600 border-teal-200' :
+                              'bg-surface2 text-ink3 border-border/80'
+                            }`}>
+                              {usr.role || 'student'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                              usr.plan === 'premium' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' :
+                              'bg-slate-50 text-slate-500 border-slate-200'
+                            }`}>
+                              {usr.plan || 'free'} plan
+                            </span>
+                          </div>
                         </td>
                         <td className="py-4 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {usr.role !== 'owner' && (
+                              <>
+                                {usr.plan === 'premium' ? (
+                                  <button
+                                    onClick={() => handleUpdatePlan(usr.id, 'free')}
+                                    className="px-3 py-1.5 bg-surface hover:bg-slate-100 text-slate-600 border border-border font-black text-[9px] uppercase tracking-widest rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                                  >
+                                    <ShieldCheck className="w-3 h-3" /> Remove Premium
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => handleUpdatePlan(usr.id, 'premium')}
+                                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-[9px] uppercase tracking-widest rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                                  >
+                                    <ShieldCheck className="w-3 h-3" /> Give Premium
+                                  </button>
+                                )}
+                              </>
+                            )}
+
                             {usr.role === 'student' ? (
                               <button
                                 onClick={() => handleUpdateRole(usr.id, 'teacher')}
@@ -1735,6 +1799,202 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                 <p className="text-[10px] max-w-sm mx-auto mt-0.5 pr-4 pl-4 leading-relaxed">Select a candidate on the left to pull real-time database progress records, syllabus metrics, and study plans.</p>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'owner-controls' && (
+        <div className="space-y-6">
+          <div className="bg-surface border border-border p-6 rounded-[28px] shadow-3xs space-y-6">
+            <div>
+              <h2 className="text-xl font-display font-black text-ink">Owner Central Controls</h2>
+              <p className="text-ink3 text-[11px] mt-1 leading-relaxed max-w-xl">Configure application features globally. Changes here directly affect all students in real-time through Firestore bindings without application updates.</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="space-y-4">
+                <h3 className="font-bold text-sm tracking-wider uppercase text-ink2 border-b border-border pb-1">Features</h3>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-orange" 
+                         checked={settings.premiumEnabled} 
+                         onChange={(e) => updateSettings({ premiumEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Enable Premium Locks</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-orange" 
+                         checked={settings.aiEnabled} 
+                         onChange={(e) => updateSettings({ aiEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Enable AI Features globally</span>
+                </label>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="font-bold text-sm tracking-wider uppercase text-ink2 border-b border-border pb-1">Classes Enabled</h3>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-emerald-500" 
+                         checked={settings.class8Enabled} 
+                         onChange={(e) => updateSettings({ class8Enabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Class 8</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-emerald-500" 
+                         checked={settings.class9Enabled} 
+                         onChange={(e) => updateSettings({ class9Enabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Class 9</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-emerald-500" 
+                         checked={settings.class10Enabled} 
+                         onChange={(e) => updateSettings({ class10Enabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Class 10 (Main)</span>
+                </label>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="font-bold text-sm tracking-wider uppercase text-ink2 border-b border-border pb-1">App Modules</h3>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
+                         checked={settings.notesEnabled} 
+                         onChange={(e) => updateSettings({ notesEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Notes module</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
+                         checked={settings.quizzesEnabled} 
+                         onChange={(e) => updateSettings({ quizzesEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Quizzes module</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
+                         checked={settings.plannerEnabled} 
+                         onChange={(e) => updateSettings({ plannerEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Path Planner</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
+                         checked={settings.questionBankEnabled} 
+                         onChange={(e) => updateSettings({ questionBankEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Question Bank module</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-6 border-t border-border mt-6">
+              <div className="space-y-4">
+                <h3 className="font-bold text-sm tracking-wider uppercase text-ink2 border-b border-border pb-1">Subscription Pricing (₹)</h3>
+                
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-ink3 uppercase block mb-1">Monthly Price</label>
+                    <input 
+                      type="number" 
+                      value={settings.subscriptionMonthlyPrice}
+                      onChange={(e) => updateSettings({ subscriptionMonthlyPrice: Number(e.target.value) })}
+                      className="w-full bg-surface border border-border rounded-xl px-4 py-2 text-sm font-bold text-ink focus:border-emerald-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-ink3 uppercase block mb-1">Quarterly Price</label>
+                    <input 
+                      type="number" 
+                      value={settings.subscriptionQuarterlyPrice}
+                      onChange={(e) => updateSettings({ subscriptionQuarterlyPrice: Number(e.target.value) })}
+                      className="w-full bg-surface border border-border rounded-xl px-4 py-2 text-sm font-bold text-ink focus:border-emerald-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-ink3 uppercase block mb-1">Annual Price</label>
+                    <input 
+                      type="number" 
+                      value={settings.subscriptionAnnualPrice}
+                      onChange={(e) => updateSettings({ subscriptionAnnualPrice: Number(e.target.value) })}
+                      className="w-full bg-surface border border-border rounded-xl px-4 py-2 text-sm font-bold text-ink focus:border-emerald-500 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'versions' && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between mb-8">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-orange-lt border border-orange/40 flex items-center justify-center">
+                <Download className="w-6 h-6 text-orange" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-xl font-display font-black text-ink">Version Control Dashboard</h2>
+                <p className="text-xs font-bold text-ink2">Manage app releases, enforce updates, and push version changes.</p>
+              </div>
+            </div>
+            <button 
+              onClick={() => showToast('Versions saved (Auto-saves on change)')}
+              className="px-5 py-2.5 bg-orange hover:bg-orange/95 text-white text-xs font-black uppercase tracking-widest rounded-xl transition-all shadow-md shadow-orange/20 flex items-center gap-2 cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" /> Save versions
+            </button>
+          </div>
+
+          <div className="bg-surface2/30 border border-border p-6 rounded-3xl space-y-8">
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="col-span-1 lg:col-span-3 pb-6 border-b border-border mb-2 space-y-2">
+                 <h3 className="font-bold text-sm tracking-wider flex items-center gap-2 uppercase text-ink"><Server className="w-4 h-4 text-emerald-500" /> Version Strings</h3>
+                 <p className="text-xs text-ink3 max-w-2xl leading-relaxed">Specify the current app versions logic here to trigger automatic update screens.</p>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-ink3 uppercase flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Latest available version</label>
+                <input 
+                  type="text" 
+                  value={versionSettings.latestVersion}
+                  onChange={(e) => updateVersionSettings({ latestVersion: e.target.value })}
+                  placeholder="e.g. v6.2.0"
+                  className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm font-bold text-ink focus:border-orange outline-none"
+                />
+                <p className="text-[10px] text-ink3 mt-1 px-1">Any user below this will see a soft "Update App" suggestion.</p>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-ink3 uppercase flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" /> Minimum Supported Version</label>
+                <input 
+                  type="text" 
+                  value={versionSettings.minimumSupportedVersion}
+                  onChange={(e) => updateVersionSettings({ minimumSupportedVersion: e.target.value })}
+                  placeholder="e.g. v5.0.0"
+                  className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm font-bold text-ink focus:border-red-500 outline-none"
+                />
+                <p className="text-[10px] text-ink3 mt-1 px-1">Users below this version will be BLOCKED via Force-Update.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4 pt-6 border-t border-border">
+              <div className="flex items-center gap-4">
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-5 h-5 cursor-pointer accent-orange" 
+                         checked={versionSettings.forceUpdateEnabled} 
+                         onChange={(e) => updateVersionSettings({ forceUpdateEnabled: e.target.checked })} />
+                  <span className="text-sm font-bold text-ink">Enable Universal Force Update</span>
+                </label>
+              </div>
+              <p className="text-xs text-ink3 max-w-2xl">If checked, EVERY user who doesn't have the <b>Latest Version</b> will be blocked and forced to update, ignoring minimum supported rules.</p>
+            </div>
+
+            <div className="block pt-6 border-t border-border max-w-3xl">
+               <label className="text-xs font-bold text-ink3 uppercase block mb-3">Release Notes / Update Message</label>
+               <textarea
+                 value={versionSettings.updateMessage}
+                 onChange={(e) => updateVersionSettings({ updateMessage: e.target.value })}
+                 rows={4}
+                 className="w-full bg-surface border border-border rounded-2xl px-4 py-3 text-sm text-ink focus:border-orange outline-none resize-none leading-relaxed"
+               ></textarea>
+               <p className="text-[10px] text-ink3 mt-1.5 ml-1">This text appears within both soft and forced update prompts.</p>
+            </div>
+
           </div>
         </div>
       )}

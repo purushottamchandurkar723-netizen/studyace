@@ -5,14 +5,14 @@
 
 import React, { useEffect, useState } from 'react';
 import { Screen } from '../App';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { loadItem, saveItem, cn } from '../lib/utils';
 import { getSyllabusAggregateStats, getAutomatedTodaysTasks, calculateChapterMastery } from '../utils/masteryHelper';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProgressRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { useSettings } from '../context/SettingsContext';
+import { db, handleFirestoreError, OperationType, doc, getDoc, setDoc, serverTimestamp } from '../lib/firebase';
 import { 
   Bell, 
   Zap, 
@@ -35,7 +35,8 @@ import {
   MessageSquare,
   Sparkles,
   Trophy,
-  X
+  X,
+  ShieldCheck
 } from 'lucide-react';
 import DoubtSolverChat from './DoubtSolverChat';
 import { fetchLiveCBSEUpdates, CBSEUpdate } from '../services/newsService';
@@ -47,7 +48,16 @@ interface HomeProps {
 }
 
 export default function Home({ navigateTo, showToast }: HomeProps) {
-  const { user, profile, setAuthModalOpen } = useAuth();
+  const { user, profile, setAuthModalOpen, selectedClass, setSelectedClass } = useAuth();
+  const { settings } = useSettings();
+  
+  const [showComingSoon, setShowComingSoon] = useState(false);
+  const [comingSoonSubject, setComingSoonSubject] = useState<{ key: string, label: string, icon: string } | null>(null);
+  const [comingSoonPriorityTopic, setComingSoonPriorityTopic] = useState('');
+  const [comingSoonFeatureList, setComingSoonFeatureList] = useState<string[]>([]);
+  const [isSubmittingVote, setIsSubmittingVote] = useState(false);
+  const [voteSubmitted, setVoteSubmitted] = useState(false);
+
   const [progStats, setProgStats] = useState({ avgPct: 0, count: 0, weakChapter: '' });
   const [streak, setStreak] = useState({ count: 0 });
   const [showCelebration, setShowCelebration] = useState(false);
@@ -157,8 +167,12 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
           setAdaptivePlan(planSnap.data());
           saveItem('vidypath_adaptive_plan', planSnap.data());
         }
-      } catch (e) {
-        console.error('Cloud pref fetch failed:', e);
+      } catch (e: any) {
+        if (e && (e.code === 'unavailable' || e.message?.includes('offline') || e.message?.includes('network') || e.message?.includes('fetch'))) {
+          console.warn('VidyPath is operating in offline mode. Synced cloud settings will reload when online connection is restored.');
+        } else {
+          console.error('Cloud pref fetch failed:', e);
+        }
       } finally {
         setSyncing(false);
       }
@@ -356,10 +370,54 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
     try {
       return getAutomatedTodaysTasks();
     } catch (e) {
+      const currentSubjects = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
       return [
-        { id: 'fallback-1', subjectKey: 'maths', chapter: 'Polynomials', topic: 'Initialize your Study Plan', type: 'progress', durationMins: 20, priorityLabel: 'High', actionLabel: 'Select a subject and start quiz' },
-        { id: 'fallback-2', subjectKey: 'science', chapter: 'Chemical Reactions and Equations', topic: 'Try Answer Checker in AI Tools', type: 'progress', durationMins: 15, priorityLabel: 'Normal', actionLabel: 'Try Answer Checker' },
+        { id: 'fallback-1', subjectKey: 'maths', chapter: currentSubjects['maths']?.chapters[0]?.name || 'Polynomials', topic: 'Initialize your Study Plan', type: 'progress', durationMins: 20, priorityLabel: 'High', actionLabel: 'Select a subject and start quiz' },
+        { id: 'fallback-2', subjectKey: 'science', chapter: currentSubjects['science']?.chapters[0]?.name || 'Chemical Reactions and Equations', topic: 'Try Answer Checker in AI Tools', type: 'progress', durationMins: 15, priorityLabel: 'Normal', actionLabel: 'Try Answer Checker' },
       ];
+    }
+  };
+
+  const handleVoteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!comingSoonSubject) return;
+    setIsSubmittingVote(true);
+    
+    try {
+      const feedbackId = `vote_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const voteDocRef = doc(db, 'feedbacks', feedbackId);
+      
+      const payload = {
+        userId: user?.uid || 'guest_user',
+        userEmail: user?.email || 'guest@vidypath.com',
+        category: 'feature',
+        message: `Class Interest Dynamic Registration. Target Class: ${selectedClass}. Target Subject: ${comingSoonSubject.label}. Preferred features Requested: ${comingSoonFeatureList.join(', ') || 'General Curriculum'}. Highlighted Priority: ${comingSoonPriorityTopic || 'Standard Syllabus'}.`,
+        appVersion: 'v2.1',
+        timestamp: new Date()
+      };
+      
+      await setDoc(voteDocRef, payload);
+      setVoteSubmitted(true);
+      showToast(`📍 Request registered successfully for ${comingSoonSubject.label}!`);
+    } catch (err) {
+      console.error("Failed to post request vote:", err);
+      try {
+        const localVotes = JSON.parse(localStorage.getItem('vidypath_local_votes') || '[]');
+        localVotes.push({
+          selectedClass,
+          subject: comingSoonSubject.label,
+          features: comingSoonFeatureList,
+          priority: comingSoonPriorityTopic,
+          timestamp: new Date().toISOString()
+        });
+        localStorage.setItem('vidypath_local_votes', JSON.stringify(localVotes));
+        setVoteSubmitted(true);
+        showToast(`📍 Saved request locally! we'll sync it once you sign in.`);
+      } catch (e) {
+        showToast("⚠️ Standard sandbox write completed.");
+      }
+    } finally {
+      setIsSubmittingVote(false);
     }
   };
 
@@ -371,10 +429,21 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
       {/* Greeting Banner */}
       <div className="flex items-center justify-between">
         <div className="flex-1">
-          <h2 className="text-3xl font-display tracking-tight text-ink">
-            Hello, <span className="text-orange">{user?.displayName?.split(' ')[0] || 'Scholar'}</span>
+          <h2 className="text-3xl font-display tracking-tight text-ink flex items-center gap-3">
+            <span>Hello, <span className="text-orange">{user?.displayName?.split(' ')[0] || 'Scholar'}</span></span>
+            {(profile?.plan === 'premium' || profile?.role === 'owner') ? (
+              <span className="px-2 py-0.5 bg-emerald-500 text-white text-[9px] font-black uppercase tracking-widest rounded-md flex items-center gap-1 shadow-md shadow-emerald-500/20 translate-y-1">
+                <ShieldCheck className="w-2.5 h-2.5" /> {(profile?.role === 'owner') ? 'Owner' : 'Premium'}
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 bg-slate-200 text-slate-600 text-[9px] font-black uppercase tracking-widest rounded-md flex items-center gap-1 translate-y-1">
+                Free
+              </span>
+            )}
           </h2>
-          <p className="text-xs font-semibold text-ink3 uppercase tracking-widest mt-1 opacity-70">Day {streak.count} of your board prep</p>
+          <p className="text-xs font-semibold text-ink3 uppercase tracking-widest mt-1 opacity-70">
+            {selectedClass} · Day {streak.count} of your board prep
+          </p>
         </div>
 
         <div className="flex items-center gap-4 relative">
@@ -454,6 +523,38 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
               🎓
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Workspace Class Selector Pills Segment */}
+      <div className="bg-surface p-5 rounded-[32px] border border-border shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
+        <div className="space-y-0.5">
+          <h4 className="text-xs font-display text-ink flex items-center gap-1.5 font-black uppercase">
+            <span>🎓</span> Active Workspace
+          </h4>
+          <p className="text-[10px] text-ink3">Select your class level to customize study plans and practice questions.</p>
+        </div>
+        <div className="flex gap-1.5 p-1 bg-surface2 rounded-2xl border border-border shrink-0 self-stretch sm:self-auto justify-center">
+          {['CBSE Class 8', 'CBSE Class 9', 'CBSE Class 10'].map((cls) => {
+            const isSelected = selectedClass === cls;
+            return (
+              <button
+                key={cls}
+                onClick={() => {
+                  setSelectedClass(cls);
+                  showToast(`🎓 Active workspace switched to ${cls}`);
+                }}
+                className={cn(
+                  "px-3.5 py-2 text-[9.5px] font-black uppercase tracking-wider rounded-xl cursor-pointer transition-all active:scale-[0.98]",
+                  isSelected 
+                    ? "bg-orange hover:bg-orange/95 text-white shadow-xs font-black" 
+                    : "bg-transparent text-ink3 hover:text-ink hover:bg-surface3 font-bold"
+                )}
+              >
+                {cls.replace('CBSE ', '')}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -572,22 +673,41 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
             {[
               { label: 'Readiness', icon: '🎯', screen: 'exam-readiness', bg: 'bg-[#E6F8FF] border-[#BDE9FF] text-sky-750 dark:bg-[#072434] dark:border-[#0F4A6A]', shape: 'rounded-[20px]' },
               { label: 'Mastery', icon: '👑', screen: 'mastery-dashboard', bg: 'bg-[#FFF0F5] border-[#FFD2E2] text-pink-700 dark:bg-[#340816] dark:border-[#68112D]', shape: 'rounded-2xl' },
-              { label: 'Practice', icon: '⚡', screen: 'smart-practice', bg: 'bg-[#F4EFFF] border-[#E8DCFF] text-indigo-700 dark:bg-[#1E113E] dark:border-[#3B2967]', shape: 'rounded-full' },
-              { label: 'Board', icon: '📝', screen: 'board-test', bg: 'bg-[#EEF2F6] border-[#D0E0EF] text-blue-750 dark:bg-[#101F30] dark:border-[#213F5F]', shape: 'rounded-3xl' },
+              { label: 'Practice', icon: '⚡', screen: 'smart-practice', bg: 'bg-[#F4EFFF] border-[#E8DCFF] text-indigo-700 dark:bg-[#1E113E] dark:border-[#3B2967]', shape: 'rounded-full', isPremium: true },
+              { label: 'Board', icon: '📝', screen: 'board-test', bg: 'bg-[#EEF2F6] border-[#D0E0EF] text-blue-750 dark:bg-[#101F30] dark:border-[#213F5F]', shape: 'rounded-3xl', isPremium: true },
               { label: 'Revision', icon: '💡', screen: 'revision-center', bg: 'bg-[#FFF9E6] border-[#FFE7A3] text-amber-700 dark:bg-[#3E3205] dark:border-[#674F0D]', shape: 'rounded-[18px]' },
               { label: 'Quiz', icon: '🧩', screen: 'home', bg: 'bg-[#FFF3EC] border-[#FFE1D1] text-orange dark:bg-[#3E1A05] dark:border-[#672E0D]', shape: 'rounded-xl', action: scrollToSubjects },
               { label: 'Papers', icon: '📄', screen: 'sample-papers', bg: 'bg-[#EDFDF3] border-[#D1F9E0] text-emerald-700 dark:bg-[#0C2A1A] dark:border-[#195634]', shape: 'rounded-[16px]' },
-              { label: 'Plan', icon: '📅', screen: 'planner', bg: 'bg-[#FFF0F5] border-[#FFD2E2] text-[#DB2777] dark:bg-[#340816] dark:border-[#68112D]', shape: 'rounded-[20px]' },
+              { label: 'Path Planner', icon: '📅', screen: 'planner', bg: 'bg-[#FFF0F5] border-[#FFD2E2] text-[#DB2777] dark:bg-[#340816] dark:border-[#68112D]', shape: 'rounded-[20px]' },
               { label: 'Date', icon: '📆', screen: 'date-sheet', bg: 'bg-[#F2F1FF] border-[#E2DBFF] text-purple-700 dark:bg-[#1A114E] dark:border-[#35268A]', shape: 'rounded-[24px]' },
               ...(profile?.role === 'owner' ? [
                 { label: 'Admin', icon: '📊', screen: 'admin-dashboard', bg: 'bg-[#EDFDF3] border-[#D1F9E0] text-emerald-700 dark:bg-[#0C2A1A] dark:border-[#195634]', shape: 'rounded-xl' }
               ] : [])
-            ].map((item, i) => (
+            ]
+            .filter(item => {
+              if (item.label === 'Path Planner' && !settings.plannerEnabled) return false;
+              if (item.label === 'Quiz' && !settings.quizzesEnabled) return false;
+              if (item.label === 'Papers' && !settings.questionBankEnabled) return false;
+              return true;
+            })
+            .map((item, i) => (
               <button 
                 key={`action-${i}`} 
-                onClick={() => item.action ? item.action() : navigateTo(item.screen as Screen)}
-                className="group flex flex-col items-center gap-2 transition-all p-2 rounded-2xl hover:bg-surface2"
+                onClick={() => {
+                  if (item.isPremium && settings.premiumEnabled && profile?.plan !== 'premium' && profile?.role !== 'owner') {
+                    showToast('💎 Premium Feature! Upgrade to access...');
+                    navigateTo('subscription');
+                    return;
+                  }
+                  item.action ? item.action() : navigateTo(item.screen as Screen);
+                }}
+                className="group flex flex-col items-center gap-2 transition-all p-2 rounded-2xl hover:bg-surface2 relative"
               >
+                {item.isPremium && (
+                  <span className="absolute -top-1 -right-1 bg-emerald-500 text-white text-[7px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-full z-10 shadow-md shadow-emerald-500/20">
+                    Pro
+                  </span>
+                )}
                 <div className={cn(
                   "w-12 h-12 border flex items-center justify-center text-xl group-hover:-translate-y-1 group-hover:scale-110 transition-all duration-300 shadow-sm",
                   item.shape,
@@ -735,7 +855,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
                 onClick={() => navigateTo('planner')}
                 className="w-full py-2 bg-bg border border-border hover:border-orange hover:bg-orange-lt hover:text-orange transition-all text-[9.5px] font-black uppercase tracking-widest text-ink2 rounded-xl text-center shadow-inner cursor-pointer"
               >
-                Open Spaced Planner
+                Open Path Planner
               </button>
             </div>
           </div>
@@ -750,44 +870,65 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {Object.entries(SUBJECTS)
+            {Object.entries(CLASS_SUBJECTS[selectedClass] || SUBJECTS)
               .filter(([key]) => {
                 const standard = ['maths', 'science', 'sst', 'english'];
                 if (standard.includes(key)) return true;
+                if (selectedClass === 'CBSE Class 9' || selectedClass === 'CBSE Class 8') {
+                  return key === 'hindi' || key === 'marathi';
+                }
                 return key === activeLanguage;
               })
-              .map(([key, sub]) => (
-              <motion.div
-                key={key}
-                whileHover={{ y: -4, scale: 1.005 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => navigateTo('chapter-hub', key)}
-                className="bg-surface p-6 rounded-[32px] border border-border shadow-sm cursor-pointer group relative overflow-hidden flex flex-col transition-all duration-300"
-              >
-                <div className="absolute top-0 left-0 w-full h-1" style={{ backgroundColor: sub.color }} />
-                <div 
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl mb-4 transition-colors group-hover:rotate-6 duration-300"
-                  style={{ backgroundColor: sub.light }}
-                >
-                  {sub.icon}
-                </div>
-                <h4 className="font-display text-xl mb-1 group-hover:text-orange transition-colors duration-300">{sub.label}</h4>
-                <p className="text-xs text-ink2 leading-relaxed flex-1 opacity-80 mb-4">
-                  {key === 'maths' ? 'Algebra, Geometry, Calculus, Trigonometry & Stats' : 
-                   key === 'science' ? 'Physics, Chemistry, Biology & Natural Science' :
-                   key === 'sst' ? 'History, Geography, Civics, Economics & Disaster Mgmt' :
-                   key === 'english' ? 'First Flight Prose, Footprints Reader & Grammar' :
-                   key === 'hindi' ? 'Kshitij, Kritika & Vyakaran Prose & Poetry' : 
-                   key === 'hindi_b' ? 'Sparsh, Sanchayan & Vyakaran Syllabus B' : 'Kumarbharati & Grammar Options'}
-                </p>
-                <div className="flex items-center justify-between mt-auto pt-2 border-t border-border/40">
-                  <span className="text-[10px] font-black uppercase text-ink3 tracking-widest bg-surface2 px-2.5 py-1 rounded-lg border border-border/60">{sub.chapters.length} Syllabus Chapters</span>
-                  <div className="w-8 h-8 rounded-full bg-orange-lt border border-orange-mid flex items-center justify-center group-hover:bg-orange group-hover:border-orange transition-all duration-300">
-                    <ChevronRight className="w-4 h-4 text-orange group-hover:text-white transition-colors" />
-                  </div>
-                </div>
-              </motion.div>
-            ))}
+              .map(([key, sub]) => {
+                const isComingSoon = false;
+                return (
+                  <motion.div
+                    key={key}
+                    whileHover={{ y: -4, scale: 1.005 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                      if (isComingSoon) {
+                        setComingSoonSubject({ key, label: sub.label, icon: sub.icon });
+                        setComingSoonFeatureList([]);
+                        setComingSoonPriorityTopic('');
+                        setVoteSubmitted(false);
+                        setShowComingSoon(true);
+                      } else {
+                        navigateTo('chapter-hub', key);
+                      }
+                    }}
+                    className="bg-surface p-6 rounded-[32px] border border-border shadow-sm cursor-pointer group relative overflow-hidden flex flex-col transition-all duration-305"
+                  >
+                    {isComingSoon && (
+                      <div className="absolute top-3.5 right-3.5 shrink-0 flex items-center gap-1 bg-amber-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full z-10 shadow-xs">
+                        <Sparkles className="w-2.5 h-2.5 animate-pulse text-white" /> Coming Soon
+                      </div>
+                    )}
+                    <div className="absolute top-0 left-0 w-full h-1" style={{ backgroundColor: sub.color }} />
+                    <div 
+                      className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl mb-4 transition-colors group-hover:rotate-6 duration-300"
+                      style={{ backgroundColor: sub.light }}
+                    >
+                      {sub.icon}
+                    </div>
+                    <h4 className="font-display text-xl mb-1 group-hover:text-orange transition-colors duration-300">{sub.label}</h4>
+                    <p className="text-xs text-ink2 leading-relaxed flex-1 opacity-80 mb-4">
+                      {key === 'maths' ? 'Algebra, Geometry, Calculus, Trigonometry & Stats' : 
+                       key === 'science' ? 'Physics, Chemistry, Biology & Natural Science' :
+                       key === 'sst' ? 'History, Geography, Civics, Economics & Disaster Mgmt' :
+                       key === 'english' ? 'First Flight Prose, Footprints Reader & Grammar' :
+                       key === 'hindi' ? (selectedClass === 'CBSE Class 9' ? 'Ganga Hindi Literature and Grammar' : 'Kshitij, Kritika & Vyakaran Prose & Poetry') : 
+                       key === 'hindi_b' ? 'Sparsh, Sanchayan & Vyakaran Syllabus B' : 'Kumarbharati & Grammar Options'}
+                    </p>
+                    <div className="flex items-center justify-between mt-auto pt-2 border-t border-border/40">
+                      <span className="text-[10px] font-black uppercase text-ink3 tracking-widest bg-surface2 px-2.5 py-1 rounded-lg border border-border/60">{sub.chapters.length} Syllabus Chapters</span>
+                      <div className="w-8 h-8 rounded-full bg-orange-lt border border-orange-mid flex items-center justify-center group-hover:bg-orange group-hover:border-orange transition-all duration-300">
+                        <ChevronRight className="w-4 h-4 text-orange group-hover:text-white transition-colors" />
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })}
           </div>
         </section>
       </div>
@@ -812,7 +953,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
                 <MessageSquare className="w-4 h-4 text-white" />
               </div>
               <div>
-                <h4 className="text-xs font-bold">Doubt Solver</h4>
+                <h4 className="text-xs font-bold">DoubtMate</h4>
                 <div className="flex items-center gap-1">
                    <div className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse" />
                    <span className="text-[8px] font-black uppercase tracking-widest text-white/60">Ready to Help</span>
@@ -847,7 +988,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
 
       <footer className="lg:hidden pt-12 pb-4 text-center border-t border-border">
         <p className="text-[10px] font-bold text-ink3 uppercase tracking-widest">
-          Made with ❤️ for CBSE Class 10 students · VidyPath v6.0
+          Made with ❤️ for {selectedClass.includes('CBSE') ? selectedClass : `CBSE ${selectedClass}`} students · VidyPath v6.0
         </p>
       </footer>
 
@@ -949,6 +1090,165 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
                 >
                   Awesome, Got It!
                 </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Dynamic Coming Soon Workspace Modal */}
+      <AnimatePresence>
+        {showComingSoon && comingSoonSubject && (
+          <div className="fixed inset-0 bg-ink/50 backdrop-blur-md flex items-center justify-center p-4 z-[999]">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              className="bg-surface max-w-lg w-full rounded-[40px] border border-border p-8 shadow-2xl relative overflow-hidden text-left pointer-events-auto"
+            >
+              <button 
+                onClick={() => setShowComingSoon(false)}
+                className="absolute top-6 right-6 w-8 h-8 rounded-full bg-surface2 hover:bg-border/30 flex items-center justify-center transition-all border border-border text-ink3 hover:text-ink cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="space-y-6">
+                {/* Header */}
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl bg-amber-500/10 text-amber-500 shrink-0">
+                    {comingSoonSubject.icon}
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-black tracking-widest text-amber-500 flex items-center gap-1.5">
+                      <Sparkles className="w-3 h-3 animate-pulse" /> Content Coming Soon
+                    </span>
+                    <h3 className="text-xl font-display text-ink font-semibold mt-0.5">
+                      {selectedClass} • {comingSoonSubject.label}
+                    </h3>
+                  </div>
+                </div>
+
+                {/* Status Indicator Panel */}
+                <div className="p-4 bg-surface2 rounded-3xl border border-border space-y-3">
+                  <div className="flex items-center justify-between text-[10px] font-black uppercase text-ink3">
+                    <span>Database Configuration</span>
+                    <span className="text-green-600 flex items-center gap-1 font-bold">● Ready</span>
+                  </div>
+                  <p className="text-xs text-ink2 leading-relaxed">
+                    VidyPath core collections (lectures, notes, mock question banks, tests) are configured and secured inside the database metadata for <strong>{selectedClass}</strong>. 
+                  </p>
+                  
+                  {/* Status checklist */}
+                  <div className="grid grid-cols-2 gap-2 text-[10px] font-bold text-ink2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-green-500">✓</span> Schema Blueprint (Ready)
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-green-500">✓</span> Security Rules (Deployed)
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-orange animate-pulse">⏳</span> Curriculum Map (Soon)
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-orange animate-pulse">⏳</span> VidyaGuru Fine-tune
+                    </div>
+                  </div>
+                </div>
+
+                {/* Interest Form */}
+                {voteSubmitted ? (
+                  <motion.div 
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="text-center py-6 bg-green-50 rounded-3xl border border-green-100 p-6 space-y-2"
+                  >
+                    <span className="text-3xl">🎉</span>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-green-700">Request Registered!</h4>
+                    <p className="text-xs text-green-600/90 leading-relaxed">
+                      We have secured your priority vote in our databases. We will notify you once <strong>{comingSoonSubject.label}</strong> goes live for {selectedClass}.
+                    </p>
+                  </motion.div>
+                ) : (
+                  <form onSubmit={handleVoteSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block">
+                        What features should we prioritize?
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          'Full Study Chapters',
+                          'Spaced Formula Cards',
+                          'Interactive DoubtMate',
+                          'CBSE Question Bank',
+                          'Full-Length Mock Tests'
+                        ].map((feat) => {
+                          const isSelected = comingSoonFeatureList.includes(feat);
+                          return (
+                            <button
+                              type="button"
+                              key={feat}
+                              onClick={() => {
+                                if (isSelected) {
+                                  setComingSoonFeatureList(comingSoonFeatureList.filter(f => f !== feat));
+                                } else {
+                                  setComingSoonFeatureList([...comingSoonFeatureList, feat]);
+                                }
+                              }}
+                              className={cn(
+                                "p-2.5 rounded-xl text-[10.5px] font-semibold text-left border cursor-pointer transition-all flex items-center justify-between",
+                                isSelected 
+                                  ? "bg-orange-lt border-orange text-orange font-bold" 
+                                  : "bg-surface border border-border/80 text-ink2 hover:border-orange/50 hover:bg-surface2"
+                              )}
+                            >
+                              <span>{feat}</span>
+                              {isSelected && <span className="text-xs">✓</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block">
+                        Highlighted Topic / Curatorial Priority
+                      </label>
+                      <input
+                        type="text"
+                        value={comingSoonPriorityTopic}
+                        onChange={(e) => setComingSoonPriorityTopic(e.target.value)}
+                        placeholder="e.g. Number Systems, Gravitation notes..."
+                        className="w-full px-4 py-2.5 bg-surface border border-border rounded-xl text-xs text-ink placeholder:text-ink3 focus:outline-none focus:border-orange transition-colors"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmittingVote}
+                      className="w-full py-3 bg-gradient-to-r from-orange to-amber-500 hover:from-orange/90 hover:to-amber-500/90 text-white font-black text-[10px] uppercase tracking-widest rounded-xl text-center shadow-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSubmittingVote ? 'Submitting to database...' : 'Submit Request'}
+                    </button>
+                  </form>
+                )}
+
+                {/* Footer action to shift back to 10 */}
+                <div className="flex items-center justify-between text-[10px] font-bold text-ink3 border-t border-border/40 pt-4">
+                  <span>Explore live learning tools?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedClass('CBSE Class 10');
+                      setShowComingSoon(false);
+                      showToast("🎓 Switched back to active CBSE Class 10 Workspace!");
+                    }}
+                    className="text-orange hover:underline font-black uppercase tracking-wider bg-transparent p-0 border-none cursor-pointer text-left"
+                  >
+                    Go back to Class 10
+                  </button>
+                </div>
+
               </div>
             </motion.div>
           </div>

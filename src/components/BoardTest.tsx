@@ -7,9 +7,11 @@ import React, { useState, useEffect } from 'react';
 import { Screen } from '../App';
 import { fetchBoardQuestions } from '../services/geminiService';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Clock, PenTool, ClipboardCheck, ChevronRight, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Clock, PenTool, ClipboardCheck, ChevronRight, AlertCircle, Upload, Trash2 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
 import { BoardQuestion, TestHistoryItem } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 
 interface BoardTestProps {
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null) => void;
@@ -23,13 +25,51 @@ const TEST_TYPES = {
 };
 
 export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
+  const { profile } = useAuth();
+  const { settings } = useSettings();
   const [phase, setPhase] = useState<'select' | 'active' | 'review'>('select');
   const [selectedType, setSelectedType] = useState('daily');
   const [subject, setSubject] = useState('Science');
   const [questions, setQuestions] = useState<BoardQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [uploadedImages, setUploadedImages] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
+
+  const handleImageChange = (qId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (e) => setUploadedImages(prev => ({ ...prev, [qId]: e.target?.result as string }));
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const removeImage = (qId: string) => {
+    setUploadedImages(prev => {
+      const copy = { ...prev };
+      delete copy[qId];
+      return copy;
+    });
+  };
+
+  if (settings.premiumEnabled && profile?.plan !== 'premium' && profile?.role !== 'owner') {
+    return (
+      <div className="max-w-[780px] mx-auto px-4 py-8 pb-32 flex flex-col items-center justify-center text-center animate-fadeIn min-h-[70vh]">
+        <div className="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center mb-6">
+          <ClipboardCheck className="w-10 h-10 text-emerald-500" />
+        </div>
+        <h2 className="text-2xl font-display font-black text-ink mb-2">Premium Feature</h2>
+        <p className="text-xs text-ink3 mb-8 max-w-sm leading-relaxed">Board Test Simulator is an exclusive feature that generates infinite targeted practice on your weakest areas.</p>
+        <button 
+          onClick={() => navigateTo('subscription')}
+          className="px-8 py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95"
+        >
+          Upgrade to Premium
+        </button>
+      </div>
+    );
+  }
 
   useEffect(() => {
     let timer: any;
@@ -93,7 +133,8 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
     const scored = questions.reduce((s, q) => {
       const ans = answers[q.id] || '';
       if (q.type === 'mcq') return s + (ans === q.ans ? q.marks : 0);
-      return s + (ans.length > 20 ? q.marks : 0); // basic auto-score for subjective
+      const hasImage = !!uploadedImages[q.id];
+      return s + (ans.length > 20 || hasImage ? q.marks : 0); // basic auto-score for subjective
     }, 0);
     const total = questions.reduce((s, q) => s + q.marks, 0);
     
@@ -168,11 +209,17 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
           <div className="space-y-4">
              <label className="text-[10px] font-black uppercase tracking-widest text-ink3 block">Choose Subject</label>
              <div className="flex flex-wrap gap-2">
-                {['Mathematics', 'Science', 'Social Studies', 'English', 'Hindi Course A', 'Hindi Course B', 'Marathi']
+                {['Mathematics', 'Science', 'Social Studies', 'English', 'Hindi Course A', 'Hindi Course B', 'Marathi', 'Hindi (Ganga)']
                   .filter(s => {
                     const activeLang = loadItem<string>('vidypath_active_language', 'hindi');
+                    const selectedClass = loadItem<string>('vidypath_class', 'CBSE Class 10');
                     const sLower = s.toLowerCase();
                     if (sLower === 'mathematics' || sLower === 'science' || sLower === 'social studies' || sLower === 'english') return true;
+                    if (selectedClass === 'CBSE Class 9') {
+                      if (activeLang === 'hindi' && s === 'Hindi (Ganga)') return true;
+                      if (activeLang === 'marathi' && s === 'Marathi') return true;
+                      return false;
+                    }
                     if (activeLang === 'hindi' && s === 'Hindi Course A') return true;
                     if (activeLang === 'hindi_b' && s === 'Hindi Course B') return true;
                     if (activeLang === 'marathi' && s === 'Marathi') return true;
@@ -271,13 +318,58 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
                           ))}
                         </div>
                       ) : (
-                        <textarea 
-                          className="w-full bg-surface2 border-2 border-border/50 rounded-2xl p-5 text-sm font-medium outline-none focus:border-orange transition-all placeholder:text-ink3/40"
-                          rows={sid === 'D' ? 8 : 4}
-                          placeholder="Type your structured answer here..."
-                          value={answers[q.id] || ''}
-                          onChange={(e) => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-                        />
+                        <div className="space-y-3">
+                          <textarea 
+                            className="w-full bg-surface2 border-2 border-border/50 rounded-2xl p-5 text-sm font-medium outline-none focus:border-orange transition-all placeholder:text-ink3/40"
+                            rows={sid === 'D' ? 8 : 4}
+                            placeholder="Type your structured answer here..."
+                            value={answers[q.id] || ''}
+                            onChange={(e) => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
+                          />
+                          <div className="space-y-1">
+                            <span className="text-[9px] font-black text-ink3 uppercase ml-1 block">Or upload answersheet image:</span>
+                            {!uploadedImages[q.id] ? (
+                              <label 
+                                htmlFor={`image-upload-${q.id}`}
+                                className="flex items-center justify-center gap-2 p-3 bg-surface/40 hover:bg-surface2 border border-dashed border-border rounded-xl cursor-crosshair transition-all group hover:border-blue-500/80 hover:bg-blue-50/5"
+                              >
+                                <Upload className="w-3.5 h-3.5 text-ink3 group-hover:text-blue-500 group-hover:scale-110 transition-all" />
+                                <span className="text-[11px] font-semibold text-ink2 group-hover:text-ink">Upload Handwritten Photo / Sheet Scan</span>
+                                <input 
+                                  type="file" 
+                                  id={`image-upload-${q.id}`} 
+                                  accept="image/*" 
+                                  onChange={(e) => handleImageChange(q.id, e)} 
+                                  className="hidden" 
+                                />
+                              </label>
+                            ) : (
+                              <div className="flex items-center justify-between p-2 bg-surface2 border border-border rounded-xl gap-2 animate-fadeIn">
+                                <div className="flex items-center gap-2 overflow-hidden">
+                                  <div className="w-9 h-9 rounded-lg border border-border bg-neutral-100 dark:bg-neutral-850 overflow-hidden shrink-0 flex items-center justify-center">
+                                    <img 
+                                      src={uploadedImages[q.id]} 
+                                      alt="Uploaded Written Answer Sheet" 
+                                      className="w-full h-full object-cover"
+                                      referrerPolicy="no-referrer"
+                                    />
+                                  </div>
+                                  <div className="min-w-0 text-left">
+                                    <p className="text-[10px] font-black text-ink leading-tight truncate">Written Answer Sheet</p>
+                                    <span className="text-[9px] font-bold text-green-500">Image Loaded & Ready</span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeImage(q.id)}
+                                  className="p-1.5 hover:bg-red-50 dark:hover:bg-red-950/20 text-red-500 rounded-lg shrink-0 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
                   ))}

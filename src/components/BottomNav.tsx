@@ -18,7 +18,7 @@ export default function BottomNav({ currentScreen, navigateTo }: BottomNavProps)
     { id: 'home' as Screen, label: 'Home', icon: Home },
     { id: 'ai-tools' as Screen, label: 'AI', icon: FlaskConical },
     { id: 'tracker' as Screen, label: 'Progress', icon: BarChart2 },
-    { id: 'planner' as Screen, label: 'Plan', icon: Calendar },
+    { id: 'planner' as Screen, label: 'Path Planner', icon: Calendar },
     { id: 'mistake-book' as Screen, label: 'Mistakes', icon: ClipboardList },
     { id: 'profile' as Screen, label: 'Profile', icon: User },
   ];

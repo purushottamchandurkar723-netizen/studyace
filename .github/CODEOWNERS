@@ -1,0 +1,19 @@
+# CODEOWNERS Configuration File
+# This file governs automated PR review assignments and review requirements.
+# For more info: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Global Default Owner
+*                                                       @purushottamchandurkar723-netizen
+
+# Core Backend Configuration & Database Security
+/server.ts                                              @purushottamchandurkar723-netizen
+/firestore.rules                                        @purushottamchandurkar723-netizen
+/firebase-blueprint.json                                @purushottamchandurkar723-netizen
+/security_spec.md                                       @purushottamchandurkar723-netizen
+
+# Security & Operations Infrastructure
+/SECURITY.md                                            @purushottamchandurkar723-netizen
+/.github/workflows/                                     @purushottamchandurkar723-netizen
+/.github/ISSUE_TEMPLATE/                                @purushottamchandurkar723-netizen
+/vite.config.ts                                         @purushottamchandurkar723-netizen
+/eslint.config.js                                       @purushottamchandurkar723-netizen

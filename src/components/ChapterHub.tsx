@@ -5,7 +5,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { Screen } from '../App';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
+import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, BookOpen, Zap, HelpCircle, GraduationCap, Video, Play, ChevronRight, CheckCircle, Brain, Eye, EyeOff, RefreshCw, ListFilter, Target, Presentation, Upload, Image as ImageIcon, Camera, Info, Save, Award, Plus, Trash2, Calendar, ArrowUpRight, Sparkles, Check, X, Calculator, FileSpreadsheet, Compass, Paintbrush, Palette } from 'lucide-react';
 import Markdown from 'react-markdown';
@@ -30,6 +32,110 @@ type DiagramMode = 'interactive' | 'practice';
 type DetailLevel = 'concise' | 'balanced' | 'detailed';
 type Difficulty = 'basic' | 'standard' | 'advanced';
 type BookStyle = 'ncert' | 'exemplar' | 'rd' | 'cbse';
+
+function BetaPracticeBlock({ selectedCh, selectedClass, subjectLabel }: { selectedCh: string, selectedClass: string, subjectLabel: string }) {
+  const [loading, setLoading] = useState(false);
+  const [question, setQuestion] = useState<any>(null);
+  const [selectedAns, setSelectedAns] = useState<string>('');
+  const [answered, setAnswered] = useState(false);
+
+  const generateQuestion = async () => {
+    setLoading(true);
+    setQuestion(null);
+    setSelectedAns('');
+    setAnswered(false);
+    try {
+      const prompt = `You are an expert CBSE ${selectedClass} question writer. Write exactly ONE high quality multiple-choice question for subject: ${subjectLabel}, chapter: ${selectedCh}. 
+The question must fit the academic standard of ${selectedClass}.
+Return ONLY a valid JSON object with these keys:
+- "questionText": The text of the question.
+- "options": An array of 4 distinct string choices.
+- "correctAns": The exact text content of the correct string choice from the options.
+- "explanation": A detailed, easy-to-understand explanation of why that choice is correct.
+
+Respond ONLY with the raw JSON object, without code block markdown headers.`;
+      const res = await getAIResponse(prompt);
+      const cleaned = res.replace(/```json/g, '').replace(/```/g, '').trim();
+      const parsed = JSON.parse(cleaned);
+      setQuestion(parsed);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="bg-surface border border-border p-6 rounded-[32px] shadow-sm space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h4 className="font-bold text-sm text-ink font-display">✨ Practice Arena: AI Micro-MCQ (Beta)</h4>
+          <p className="text-[11px] text-ink2">Compile a real-time smart multiple-choice query to test your knowledge.</p>
+        </div>
+        {!question && (
+          <button
+            onClick={generateQuestion}
+            disabled={loading}
+            className="px-5 py-2.5 bg-indigo-650 hover:bg-indigo-700 hover:text-white disabled:bg-indigo-400 text-white text-[9.5px] font-black uppercase tracking-widest rounded-xl cursor-pointer active:scale-95 transition-all shadow-md shadow-indigo-105 flex items-center justify-center gap-1.5"
+          >
+            {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            Compile Practice MCQ
+          </button>
+        )}
+      </div>
+
+      {question && (
+        <div className="space-y-4 pt-2 border-t border-border animate-fadeUp">
+          <h5 className="font-bold text-sm text-ink leading-relaxed">Q. {question.questionText}</h5>
+          
+          <div className="grid grid-cols-1 gap-2">
+            {question.options?.map((opt: string) => {
+              const isSelected = selectedAns === opt;
+              const isCorrect = opt === question.correctAns;
+              return (
+                <button
+                  key={opt}
+                  onClick={() => {
+                    if (answered) return;
+                    setSelectedAns(opt);
+                    setAnswered(true);
+                  }}
+                  className={cn(
+                    "w-full p-4 rounded-xl border text-left text-xs font-semibold font-sans transition-all active:scale-99 flex items-center justify-between cursor-pointer",
+                    isSelected 
+                      ? isCorrect
+                        ? "border-green-500 bg-green-500/10 text-green-700"
+                        : "border-red-500 bg-red-500/10 text-red-700"
+                      : answered && isCorrect
+                        ? "border-green-500 bg-green-500/10 text-green-700"
+                        : "border-border text-ink2 bg-surface2/20 hover:border-slate-350"
+                  )}
+                >
+                  <span>{opt}</span>
+                  {answered && isCorrect && <span className="text-green-600 font-bold">✓</span>}
+                  {answered && isSelected && !isCorrect && <span className="text-red-600 font-bold">✗</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          {answered && (
+            <div className="p-4 bg-indigo-50/40 border border-indigo-100 rounded-2xl space-y-1.5 animate-scaleIn text-left">
+              <span className="text-[9px] font-black uppercase tracking-widest text-indigo-700 block">Explanatory Analytics</span>
+              <p className="text-[11.5px] leading-relaxed text-slate-755 font-semibold font-sans">{question.explanation}</p>
+              <button
+                onClick={generateQuestion}
+                className="mt-3 px-4 py-2 bg-indigo-600 hover:bg-indigo-750 text-white rounded-lg text-[9px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md shadow-indigo-100 cursor-pointer"
+              >
+                Next Question →
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function DiagramVectorRenderer({ baseIcon, title }: { baseIcon: string; title: string }) {
   const normIcon = baseIcon ? baseIcon.toLowerCase().trim() : '';
@@ -1031,7 +1137,10 @@ function FormulaCard({ formula, index }: FormulaCardProps) {
 }
 
 export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initialTopic, navigateTo, showToast }: ChapterHubProps) {
-  const sub = SUBJECTS[subjectKey];
+  const { selectedClass } = useAuth();
+  const { settings } = useSettings();
+  const classSubjects = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
+  const sub = classSubjects[subjectKey] || SUBJECTS[subjectKey];
   const [selectedCh, setSelectedCh] = useState<string>(() => {
     if (chapterIndex !== undefined && chapterIndex !== null && sub && sub.chapters[chapterIndex]) {
       return sub.chapters[chapterIndex].name;
@@ -1080,7 +1189,14 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
     }
   }, [initialTopic]);
 
-  const [diagramMode, setDiagramMode] = useState<DiagramMode>('interactive');
+  const [diagramMode, setDiagramMode] = useState<DiagramMode>(() => selectedClass === 'CBSE Class 9' ? 'practice' : 'interactive');
+
+  useEffect(() => {
+    if (selectedClass === 'CBSE Class 9') {
+      setDiagramMode('practice');
+    }
+  }, [selectedClass]);
+
   const [loading, setLoading] = useState(false);
   const [aiNotes, setAiNotes] = useState<any>(null);
   const [tricks, setTricks] = useState<string[]>([]);
@@ -1244,7 +1360,7 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
     }
     setIsSearchingVideos(true);
     try {
-      const prompt = `You are an expert CBSE Class 10 education AI curator. We are looking for high quality YouTube learning videos about "${videoSearchTerm}" for the subject "${sub.label}" (chapter: "${selectedCh}").
+      const prompt = `You are an expert CBSE ${selectedClass} education AI curator. We are looking for high quality YouTube learning videos about "${videoSearchTerm}" for the subject "${sub.label}" (chapter: "${selectedCh}").
 Return a JSON array of exactly 3 educational video objects with these keys:
 - "id": A valid or highly matching real YouTube video ID (e.g. from Physics Wallah, Dear Sir, or standard CBSE lectures. E.g. "gaX_uY9oV7E", "b2-v_N21L5c", "Z_EIsP4P06Q", or other real learning stream IDs).
 - "title": Beautiful, high-density educational video title.
@@ -2071,16 +2187,15 @@ Return ONLY valid JSON (no markdown, no extra text):
               })()}
             </div>
 
-            <div className="space-y-6 animate-fadeUp">
             {/* Tabs */}
             <div className="flex gap-2 p-1.5 bg-surface2 border border-border rounded-[24px] overflow-x-auto no-scrollbar shadow-inner">
               {[
-                { id: 'ainotes', label: 'AI Notes', icon: Brain },
+                { id: 'ainotes', label: 'Smart Notes', icon: Brain, show: settings.notesEnabled },
                 { id: 'studyguide', label: 'Study Guide', icon: Compass },
                 { id: 'formulas', label: 'Formula Sheet', icon: Calculator },
                 { id: 'tricks', label: 'Tricks', icon: Zap },
-                { id: 'pyqs', label: 'Real PYQs', icon: Award },
-                { id: 'questions', label: 'Questions', icon: HelpCircle },
+                { id: 'pyqs', label: 'Real PYQs', icon: Award, show: settings.questionBankEnabled },
+                { id: 'questions', label: 'Questions', icon: HelpCircle, show: settings.questionBankEnabled },
                 { id: 'diagrams', label: 'Diagrams', icon: Presentation, show: ['Science', 'Mathematics', 'Social Studies'].includes(sub.label) },
                 { id: 'video', label: 'Video', icon: Video },
               ].filter(t => t.show === undefined || t.show).map(tab => (
@@ -2098,12 +2213,14 @@ Return ONLY valid JSON (no markdown, no extra text):
                   {tab.label}
                 </button>
               ))}
-              <button
-                onClick={() => navigateTo('quiz', subjectKey, chapters.findIndex(c => c.name === selectedCh))}
-                className="flex items-center justify-center gap-2 px-6 py-3 text-[11px] font-black uppercase tracking-tight rounded-[18px] whitespace-nowrap bg-ink text-white hover:bg-orange hover:shadow-lg hover:shadow-orange/20 transition-all ml-1 active:scale-95"
-              >
-                Start Quiz →
-              </button>
+              {settings.quizzesEnabled && (
+                <button
+                  onClick={() => navigateTo('quiz', subjectKey, chapters.findIndex(c => c.name === selectedCh))}
+                  className="flex items-center justify-center gap-2 px-6 py-3 text-[11px] font-black uppercase tracking-tight rounded-[18px] whitespace-nowrap bg-ink text-white hover:bg-orange hover:shadow-lg hover:shadow-orange/20 transition-all ml-1 active:scale-95"
+                >
+                  Start Quiz →
+                </button>
+              )}
             </div>
 
             {/* Panels */}
@@ -2116,7 +2233,233 @@ Return ONLY valid JSON (no markdown, no extra text):
                 transition={{ duration: 0.15 }}
                 className="space-y-4"
               >
-                {activeTab === 'studyguide' && (
+                {false ? (
+                  <div className="space-y-6 text-left animate-fadeUp">
+                    {activeTab === 'ainotes' && (
+                      <div className="space-y-6">
+                        {/* Notes Placeholder */}
+                        <div className="bg-gradient-to-r from-orange/10 via-amber-500/5 to-bg border border-orange/15 rounded-3xl p-6 relative overflow-hidden">
+                          <div className="absolute top-3.5 right-3.5 flex items-center gap-1 bg-amber-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full z-10 shadow-xs">
+                            <Sparkles className="w-2.5 h-2.5 animate-pulse text-white" /> Coming Soon
+                          </div>
+                          <div className="space-y-2 relative z-10">
+                            <div className="flex items-center gap-1.5 text-orange font-bold font-display">
+                              <BookOpen className="w-5 h-5 text-orange" />
+                              <span className="text-[10px] uppercase font-black tracking-widest">Syllabus Index Resource</span>
+                            </div>
+                            <h3 className="font-extrabold text-xl tracking-tight text-ink font-display">Modern Chapter Notes & Study Guides</h3>
+                            <p className="text-[12px] text-ink2 leading-relaxed">
+                              VidyPath core collections (comprehensive chapter booklets, visual formula sheets, mnemonics tricks, and textbook summaries) are being configured specifically for <strong>{selectedClass}</strong>.
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Interactive Chapter Upvote Option */}
+                        <div className="bg-surface border border-border p-6 rounded-[32px] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div className="space-y-1">
+                            <h4 className="font-bold text-sm text-ink font-display">Fast-Track Release Priority</h4>
+                            <p className="text-[11px] text-ink2">Upvote this chapter to tell our syllabus creators to release this content first.</p>
+                          </div>
+                          <button
+                            onClick={() => {
+                              const key = `votes_hub_${selectedClass}_${selectedCh}`;
+                              const current = loadItem<number>(key, 1284);
+                              saveItem(key, current + 1);
+                              showToast(`🚀 Saved! Upvoted ${selectedCh} notes to ${current + 1} points!`);
+                            }}
+                            className="px-5 py-2.5 bg-orange hover:bg-orange/95 text-white text-[9.5px] font-black uppercase tracking-widest rounded-xl cursor-pointer active:scale-95 transition-all shadow-md shadow-orange/15 flex items-center justify-center gap-2 font-display"
+                          >
+                            <ArrowUpRight className="w-3.5 h-3.5" /> Upvote Chapter Notes
+                          </button>
+                        </div>
+
+                        {/* Standard Textbook Syllabus Outline Section */}
+                        <div className="bg-surface border border-border rounded-3xl p-6 shadow-sm space-y-4">
+                          <h4 className="font-extrabold text-sm text-indigo-900 flex items-center gap-2 border-b border-border pb-3.5 dark:text-orange font-display">
+                            <span className="w-2.5 h-5 bg-orange rounded-md"></span>
+                            Curriculum Concept Mapping
+                          </h4>
+                          <p className="text-xs text-ink2 leading-relaxed">
+                            Here is the standard CBSE academic blueprint and concept mapping planned for this chapter:
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                            {[
+                              { label: "Core Concept Definitions", desc: "Detailed breakdown of textbook terms." },
+                              { label: "Illustrative NCERT Highlights", desc: "Key diagrams, processes and chemical symbols." },
+                              { label: "Expert Spaced Mnemonics", desc: "Visual hacks for rapid exam recollection." },
+                              { label: "Formula Cards & Tricks", desc: "Mathematical and logical summaries." }
+                            ].map((topic, i) => (
+                              <div key={i} className="flex gap-3 items-start p-3 bg-surface2/40 border border-border rounded-2xl">
+                                <span className="w-5 h-5 bg-orange/10 text-orange font-bold text-[10px] flex items-center justify-center rounded-full shrink-0">
+                                  {i + 1}
+                                </span>
+                                <div className="space-y-0.5">
+                                  <h6 className="font-bold text-xs text-ink">{topic.label}</h6>
+                                  <p className="text-[10px] text-ink2">{topic.desc}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeTab === 'questions' && (
+                      <div className="space-y-6 font-display">
+                        {/* Question Bank Placeholder */}
+                        <div className="bg-gradient-to-r from-teal-500/10 via-teal-500/5 to-bg border border-teal-500/15 rounded-3xl p-6 relative overflow-hidden">
+                          <div className="absolute top-3.5 right-3.5 flex items-center gap-1 bg-teal-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full z-10 shadow-xs">
+                            <Sparkles className="w-2.5 h-2.5 animate-pulse text-white" /> Coming Soon
+                          </div>
+                          <div className="space-y-2 relative z-10">
+                            <div className="flex items-center gap-1.5 text-teal-600 font-bold">
+                              <HelpCircle className="w-5 h-5" />
+                              <span className="text-[10px] uppercase font-black tracking-widest">Standard CBSE Question Bank</span>
+                            </div>
+                            <h3 className="font-extrabold text-xl tracking-tight text-ink">Academic Session 2026-27 Prep Deck</h3>
+                            <p className="text-[12px] text-ink2 leading-relaxed font-sans font-medium">
+                              Exhausting database checklists containing CBSE exemplar exercises, assertion-reason cards, and subjective practice modules are being curated for <strong>{selectedClass}</strong>. 
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Standard Weightage and Difficulty Map */}
+                        <div className="bg-surface border border-border rounded-3xl p-6 shadow-sm space-y-4">
+                          <h4 className="font-bold text-sm text-ink border-b border-border pb-3">Expected Chapter Analytics Blueprint</h4>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-3.5 font-sans font-medium">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-ink2">Easy Reinforcement</span>
+                                <span className="font-bold text-indigo-600">40% of standard paper</span>
+                              </div>
+                              <div className="w-full h-2 bg-surface2 rounded-full overflow-hidden">
+                                <div className="h-full bg-indigo-500 rounded-full" style={{ width: '40%' }}></div>
+                              </div>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-ink2">Medium Core Competency</span>
+                                <span className="font-bold text-teal-600">40% of standard paper</span>
+                              </div>
+                              <div className="w-full h-2 bg-surface2 rounded-full overflow-hidden">
+                                <div className="h-full bg-teal-500 rounded-full" style={{ width: '40%' }}></div>
+                              </div>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-ink2">High-Order Analysis</span>
+                                <span className="font-bold text-rose-600">20% of standard paper</span>
+                              </div>
+                              <div className="w-full h-2 bg-surface2 rounded-full overflow-hidden">
+                                <div className="h-full bg-rose-500 rounded-full" style={{ width: '20%' }}></div>
+                              </div>
+                            </div>
+                            <div className="p-4 bg-surface2/30 border border-dashed border-border rounded-2xl flex flex-col justify-center space-y-2 font-display">
+                              <h5 className="text-xs font-bold text-ink">🔒 Questions Database Locked</h5>
+                              <p className="text-[10px] text-ink2 leading-relaxed font-sans font-medium">
+                                Our cognitive exam-generation pipeline will launch self-diagnostic test generators, NCERT practice banks, and teacher-reviewed notes as soon as curriculum files are parsed.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {(activeTab as string) === 'quiz' && (
+                      <div className="space-y-6">
+                        {/* Quiz Section Placeholder */}
+                        <div className="bg-gradient-to-r from-blue-500/10 via-purple-500/5 to-bg border border-blue-500/15 rounded-3xl p-6 relative overflow-hidden">
+                          <div className="absolute top-3.5 right-3.5 flex items-center gap-1 bg-blue-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full z-10 shadow-xs">
+                            <Sparkles className="w-2.5 h-2.5 animate-pulse text-white" /> Beta Testing
+                          </div>
+                          <div className="space-y-2 relative z-10">
+                            <div className="flex items-center gap-1.5 text-blue-600 font-bold font-display">
+                              <Award className="w-5 h-5 text-blue-500" />
+                              <span className="text-[10px] uppercase font-black tracking-widest">Interactive MCQ Diagnostics</span>
+                            </div>
+                            <h3 className="font-extrabold text-xl tracking-tight text-ink font-display">Dynamic Level-up Quiz Portal</h3>
+                            <p className="text-[12px] text-ink2 leading-relaxed">
+                              Diagnostic multiple-choice tests specifically aligned to this chapter's difficulty levels are being configured. Run an experimental quiz challenge below!
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Real-time AI Beta Question block */}
+                        <BetaPracticeBlock selectedCh={selectedCh} selectedClass={selectedClass} subjectLabel={sub.label} />
+                      </div>
+                    )}
+
+                    {activeTab === 'video' && (
+                      <div className="space-y-6">
+                        {/* Lecture Room Placeholder */}
+                        <div className="bg-gradient-to-r from-red-500/10 via-rose-500/5 to-bg border border-red-500/15 rounded-3xl p-6 relative overflow-hidden">
+                          <div className="absolute top-3.5 right-3.5 flex items-center gap-1 bg-red-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full z-10 shadow-xs">
+                            <Sparkles className="w-2.5 h-2.5 animate-pulse text-white" /> Online Search Unlocked
+                          </div>
+                          <div className="space-y-2 relative z-10">
+                            <div className="flex items-center gap-1.5 text-red-600 font-bold font-display">
+                              <Video className="w-5 h-5 text-red-500" />
+                              <span className="text-[10px] uppercase font-black tracking-widest">Concept Lectures & Streams</span>
+                            </div>
+                            <h3 className="font-extrabold text-xl tracking-tight text-ink font-display">Masterclass & Solution walkthroughs</h3>
+                            <p className="text-[12px] text-ink2 leading-relaxed">
+                              Pre-vetted premium lecture schedules and curated syllabus walkthroughs from outstanding Indian educators are being processed. Search and watch streams immediately below!
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Interactive Lecture Video Search */}
+                        <div className="bg-surface border border-border p-6 rounded-[32px] shadow-sm space-y-4 font-display">
+                          <div className="space-y-1">
+                            <h4 className="font-bold text-sm text-ink">🔍 AI Youtube Study Desk</h4>
+                            <p className="text-[11px] text-ink2 font-sans font-medium">Run a live curation query to fetch high-density Class {selectedClass.replace('CBSE Class ', '')} learning modules instantly.</p>
+                          </div>
+                          
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={videoSearchTerm}
+                              onChange={(e) => setVideoSearchTerm(e.target.value)}
+                              placeholder={`Enter topic (e.g. ${selectedCh} textbook questions)`}
+                              className="flex-1 px-4 py-3 bg-surface2 border border-border rounded-xl text-xs font-bold text-ink outline-none focus:border-red-500 focus:ring-4 focus:ring-red-500/10 transition-all font-sans"
+                            />
+                            <button
+                              onClick={handleSearchVideos}
+                              disabled={isSearchingVideos}
+                              className="px-6 py-3 bg-red-600 hover:bg-red-700 disabled:bg-red-400 text-white text-[9.5px] font-black uppercase tracking-widest rounded-xl cursor-pointer active:scale-95 transition-all shadow-md shadow-red-200 flex items-center gap-1.5"
+                            >
+                              <RefreshCw className={cn("w-3.5 h-3.5", isSearchingVideos && "animate-spin")} />
+                              Search streams
+                            </button>
+                          </div>
+
+                          {searchVideoResults.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                              {searchVideoResults.map((vid, idx) => (
+                                <div key={idx} className="bg-surface2/40 border border-border p-4 rounded-2xl flex flex-col gap-3 relative overflow-hidden group hover:border-red-500 transition-all">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h5 className="font-bold text-xs text-ink group-hover:text-red-600 transition-colors line-clamp-2">{vid.title}</h5>
+                                    <span className="px-1.5 py-0.5 bg-red-500 text-white rounded text-[8px] font-bold self-start shrink-0">{vid.type?.toUpperCase() || 'VIDEO'}</span>
+                                  </div>
+                                  <div className="flex justify-between items-center text-[10px] text-ink3 font-bold">
+                                    <span>📺 {vid.channel}</span>
+                                    <span>⏱️ {vid.duration}</span>
+                                  </div>
+                                  <a 
+                                    href={`https://www.youtube.com/watch?v=${vid.id}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="w-full text-center py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-1 font-display"
+                                  >
+                                    <Play className="w-3 h-3 fill-white" /> Launch Video Space
+                                  </a>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {activeTab === 'studyguide' && (
                   <div className="space-y-6 animate-fadeUp text-left">
                     {/* Header */}
                     <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-100 rounded-3xl p-6 relative overflow-hidden flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -3343,26 +3686,28 @@ Return ONLY valid JSON (no markdown, no extra text):
                           </div>
                         </div>
 
-                        <div className="flex p-1 bg-surface2 rounded-xl border border-border self-start">
-                          <button 
-                            onClick={() => setDiagramMode('interactive')}
-                            className={cn(
-                              "px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all",
-                              diagramMode === 'interactive' ? "bg-white text-blue-600 shadow-sm" : "text-ink3"
-                            )}
-                          >
-                            Explore
-                          </button>
-                          <button 
-                            onClick={() => setDiagramMode('practice')}
-                            className={cn(
-                              "px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all",
-                              diagramMode === 'practice' ? "bg-white text-blue-600 shadow-sm" : "text-ink3"
-                            )}
-                          >
-                            Practice
-                          </button>
-                        </div>
+                        {selectedClass !== 'CBSE Class 9' && (
+                          <div className="flex p-1 bg-surface2 rounded-xl border border-border self-start">
+                            <button 
+                              onClick={() => setDiagramMode('interactive')}
+                              className={cn(
+                                "px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all",
+                                diagramMode === 'interactive' ? "bg-white text-blue-600 shadow-sm" : "text-ink3"
+                              )}
+                            >
+                              Explore
+                            </button>
+                            <button 
+                              onClick={() => setDiagramMode('practice')}
+                              className={cn(
+                                "px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all",
+                                diagramMode === 'practice' ? "bg-white text-blue-600 shadow-sm" : "text-ink3"
+                              )}
+                            >
+                              Practice
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {diagramMode === 'interactive' ? (
@@ -4172,9 +4517,10 @@ Return ONLY valid JSON (no markdown, no extra text):
                     </div>
                   </div>
                 )}
-              </motion.div>
+              </>
+            )}
+          </motion.div>
             </AnimatePresence>
-          </div>
           </>
         )}
       </div>

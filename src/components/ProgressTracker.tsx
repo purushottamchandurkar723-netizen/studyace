@@ -5,14 +5,13 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
 import { Screen } from '../App';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { loadItem, saveItem } from '../lib/utils';
 import { ArrowLeft, Trash2, Award, BookOpen, Target, Clock, ChevronRight, RefreshCw, Cloud, BarChart } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { ProgressRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../lib/firebase';
-import { collection, getDocs, query, writeBatch } from 'firebase/firestore';
+import { db, collection, getDocs, query, writeBatch } from '../lib/firebase';
 import { 
   LineChart, 
   Line, 
@@ -32,7 +31,7 @@ interface TrackerProps {
 }
 
 export default function ProgressTracker({ navigateTo, showToast }: TrackerProps) {
-  const { user } = useAuth();
+  const { user, selectedClass } = useAuth();
   const [allProg, setAllProg] = useState<Record<string, ProgressRecord>>(() => loadItem<Record<string, ProgressRecord>>('vidypath_progress_v4', {}));
   const [syncing, setSyncing] = useState(false);
 
@@ -87,7 +86,7 @@ export default function ProgressTracker({ navigateTo, showToast }: TrackerProps)
       subStats[r.subjectKey].count += 1;
     });
 
-    const barData = Object.entries(SUBJECTS).map(([key, sub]) => {
+    const barData = Object.entries(CLASS_SUBJECTS[selectedClass] || SUBJECTS).map(([key, sub]) => {
       const stat = subStats[key];
       return {
         name: sub.label,
@@ -257,7 +256,7 @@ export default function ProgressTracker({ navigateTo, showToast }: TrackerProps)
                 <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-bold text-red-900 truncate">{r.chapterName}</div>
-                  <div className="text-[10px] text-red-600 font-semibold">{SUBJECTS[r.subjectKey]?.label} · Best: {r.bestScore}/{r.totalOut}</div>
+                  <div className="text-[10px] text-red-600 font-semibold">{(CLASS_SUBJECTS[selectedClass] || SUBJECTS)[r.subjectKey]?.label} · Best: {r.bestScore}/{r.totalOut}</div>
                 </div>
               </div>
             ))}
@@ -267,7 +266,7 @@ export default function ProgressTracker({ navigateTo, showToast }: TrackerProps)
 
       {/* Subject Breakdown */}
       <div className="space-y-8">
-        {Object.entries(SUBJECTS).map(([key, sub]) => {
+        {Object.entries(CLASS_SUBJECTS[selectedClass] || SUBJECTS).map(([key, sub]) => {
           const subRecords = records.filter((r: ProgressRecord) => r.subjectKey === key);
           if (subRecords.length === 0) return null;
 

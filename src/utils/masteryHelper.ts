@@ -4,7 +4,15 @@
  */
 
 import { loadItem, saveItem } from '../lib/utils';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
+
+const getSubjects = () => {
+  let cls = 'CBSE Class 10';
+  try {
+    cls = localStorage.getItem('vidypath_selected_class') || 'CBSE Class 10';
+  } catch {}
+  return CLASS_SUBJECTS[cls] || SUBJECTS;
+};
 
 export interface ChapterMasteryState {
   lecture_completed: boolean;
@@ -95,7 +103,7 @@ export function calculateChapterMastery(subjectKey: string, chapterName: string)
   // 2. Mistake Recovery Percent
   const mistakes = loadItem<Mistake[]>('vidypath_mistakes_v1', []);
   // Subject mapping checking
-  const sub = SUBJECTS[subjectKey];
+  const sub = getSubjects()[subjectKey];
   const subjectLabel = sub ? sub.label : '';
   const chapterMistakes = mistakes.filter(m => 
     m.chapterName?.toLowerCase() === chapterName?.toLowerCase() &&
@@ -195,7 +203,7 @@ export function getSyllabusAggregateStats() {
   let totalMasterySum = 0;
   let needsAttentionCount = 0;
   
-  Object.entries(SUBJECTS).forEach(([subjectKey, sub]) => {
+  Object.entries(getSubjects()).forEach(([subjectKey, sub]) => {
     sub.chapters.forEach(ch => {
       totalChapters++;
       const stats = calculateChapterMastery(subjectKey, ch.name);
@@ -235,13 +243,29 @@ export interface SharedPlannerTask {
 }
 
 export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
+  const currentSubjects = getSubjects();
   // Load current components from storage
-  const activeChapters = loadItem<Record<string, string[]>>('vidypath_ft_active_chapters_val', {
-    maths: ["Polynomials"],
-    science: ["Chemical Reactions and Equations"],
-    sst: ["Power Sharing"],
-    english: ["A Letter to God"]
+  let activeChapters = loadItem<Record<string, string[]>>('vidypath_ft_active_chapters_val', {
+    maths: currentSubjects['maths']?.chapters[0]?.name ? [currentSubjects['maths'].chapters[0].name] : [],
+    science: currentSubjects['science']?.chapters[0]?.name ? [currentSubjects['science'].chapters[0].name] : [],
+    sst: currentSubjects['sst']?.chapters[0]?.name ? [currentSubjects['sst'].chapters[0].name] : [],
+    english: currentSubjects['english']?.chapters[0]?.name ? [currentSubjects['english'].chapters[0].name] : []
   });
+
+  // Validate loaded active chapters against current selected class subjects
+  let needsSave = false;
+  Object.keys(activeChapters).forEach(subjKey => {
+    const allowedNames = currentSubjects[subjKey]?.chapters.map(c => c.name) || [];
+    const valid = activeChapters[subjKey].filter(ch => allowedNames.includes(ch));
+    if (valid.length !== activeChapters[subjKey].length) {
+      needsSave = true;
+      activeChapters[subjKey] = valid.length > 0 ? valid : (currentSubjects[subjKey]?.chapters[0]?.name ? [currentSubjects[subjKey].chapters[0].name] : []);
+    }
+  });
+
+  if (needsSave) {
+    saveItem('vidypath_ft_active_chapters_val', activeChapters);
+  }
 
   const completedChapters = loadItem<Record<string, number>>('vidypath_ft_completed_chapters_val', {});
   const currentDay = loadItem<number>('vidypath_ft_current_day_val', 1);
@@ -267,7 +291,7 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
 
     // If active list becomes empty because current one is completed, let's automatically schedule the next uncompleted chapter!
     if (uncompletedList.length === 0) {
-      const sub = SUBJECTS[subKey];
+      const sub = getSubjects()[subKey];
       if (sub) {
         const nextChapter = sub.chapters.find(c => !updatedCompleted[c.name]);
         if (nextChapter) {
@@ -294,7 +318,7 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
   Object.entries(updatedCompleted).forEach(([chapterName, completionDay]) => {
     let subKey = 'maths';
     let subLabel = 'Mathematics';
-    Object.entries(SUBJECTS).forEach(([k, s]) => {
+    Object.entries(getSubjects()).forEach(([k, s]) => {
       if (s.chapters.some(c => c.name === chapterName)) {
         subKey = k;
         subLabel = s.label;
@@ -333,7 +357,7 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
   pendingMistakes.forEach(m => {
     let subjectK = 'maths';
     let subjectL = 'Mathematics';
-    Object.entries(SUBJECTS).forEach(([k, s]) => {
+    Object.entries(getSubjects()).forEach(([k, s]) => {
       if (s.label?.toLowerCase() === m.subject?.toLowerCase() || k?.toLowerCase() === m.subject?.toLowerCase()) {
         subjectK = k;
         subjectL = s.label;
@@ -354,7 +378,7 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
   });
 
   // --- PRIORITY 3: CURRENT CHAPTER PROGRESS ---
-  Object.entries(SUBJECTS).forEach(([subKey, sub]) => {
+  Object.entries(getSubjects()).forEach(([subKey, sub]) => {
     const activeList = updatedActive[subKey] || [];
     activeList.forEach(chName => {
       const isFinished = updatedCompleted[chName];
@@ -457,7 +481,7 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
   });
 
   // --- PRIORITY 4: FUTURE NEW INDEX ---
-  Object.entries(SUBJECTS).forEach(([subKey, sub]) => {
+  Object.entries(getSubjects()).forEach(([subKey, sub]) => {
     const activeList = updatedActive[subKey] || [];
     const nextFuture = sub.chapters.find(c => !activeList.includes(c.name) && !updatedCompleted[c.name]);
     if (nextFuture) {

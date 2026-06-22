@@ -5,10 +5,11 @@
 
 import React from 'react';
 import { Screen } from '../App';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { ArrowLeft, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { cn, loadItem } from '../lib/utils';
 import { ProgressRecord } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface ChaptersProps {
   subjectKey: string;
@@ -16,7 +17,9 @@ interface ChaptersProps {
 }
 
 export default function Chapters({ subjectKey, navigateTo }: ChaptersProps) {
-  const sub = SUBJECTS[subjectKey];
+  const { selectedClass } = useAuth();
+  const classSubjects = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
+  const sub = classSubjects[subjectKey] || SUBJECTS[subjectKey];
   const allProg = loadItem<Record<string, ProgressRecord>>('vidypath_progress_v4', {});
 
   return (

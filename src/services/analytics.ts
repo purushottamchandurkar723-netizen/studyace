@@ -141,7 +141,7 @@ export function getSimulatedAnalytics() {
 
   // 2. Feature Engagement Share
   const featureUsage = [
-    { name: 'AI Tutor Desk', count: 1850, value: 45, color: '#f97316' },
+    { name: 'VidyaGuru Desk', count: 1850, value: 45, color: '#f97316' },
     { name: 'Smart Practice Book', count: 1240, value: 30, color: '#3b82f6' },
     { name: 'Spaced Revision Center', count: 820, value: 15, color: '#10b981' },
     { name: 'Adaptive Time-Sheet Planner', count: 410, value: 7, color: '#a855f7' },

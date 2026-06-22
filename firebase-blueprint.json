@@ -21,6 +21,7 @@
           }
         },
         "role": { "type": "string", "enum": ["student", "teacher", "owner"], "description": "The user's assigned role" },
+        "plan": { "type": "string", "enum": ["free", "premium"], "description": "User's current subscription plan" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

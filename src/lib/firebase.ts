@@ -1,25 +1,70 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, enableMultiTabIndexedDbPersistence } from 'firebase/firestore';
+import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth();
+export const auth = getAuth(app);
 
-// Enable multi-tab IndexedDB persistence for offline database support
-enableMultiTabIndexedDbPersistence(db).catch((err) => {
-  console.warn('Firestore offline persistence initialization failed/skipped:', err.code);
-});
+// Export all Firestore helpers to guarantee they are bound to the exact same module registry
+export {
+  collection,
+  getDocs,
+  query,
+  writeBatch,
+  doc,
+  setDoc,
+  updateDoc,
+  serverTimestamp,
+  addDoc,
+  orderBy,
+  limit,
+  onSnapshot,
+  deleteDoc,
+  getDoc,
+  where
+} from 'firebase/firestore';
 
-// Validate connection
+// Export all Auth helpers and classes to ensure matching imports
+export { initializeApp } from 'firebase/app';
+export { getAuth } from 'firebase/auth';
+export {
+  onAuthStateChanged,
+  signInWithPopup,
+  GoogleAuthProvider,
+  signOut,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile
+} from 'firebase/auth';
+
+export type { User } from 'firebase/auth';
+
+// Validate connection with defensive fallback
 async function testConnection() {
   try {
+    if (!db) {
+      console.error('Firestore Database service is not available during startup');
+      return;
+    }
     await getDocFromServer(doc(db, 'test', 'connection'));
     console.log('Firebase connected successfully');
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error("Please check your Firebase configuration or internet connection.");
+  } catch (error: any) {
+    const isPermissionError = error && (
+      error.code === 'permission-denied' || 
+      (error.message && (
+        error.message.toLowerCase().includes('permission') || 
+        error.message.toLowerCase().includes('insufficient')
+      ))
+    );
+
+    if (isPermissionError) {
+      console.log('Firebase initialized successfully: Firestore API is accessible & secured by rules.');
+    } else if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn("Firebase: The client is offline.");
+    } else {
+      console.error("Firebase startup connection validation failed:", error);
     }
   }
 }

@@ -9,8 +9,7 @@ import { motion } from 'motion/react';
 import { MessageSquare, Send, RefreshCw, Trash2 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
 import { ChatMessage } from '../types';
-import { db, auth } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp, query, orderBy, limit, onSnapshot, getDocs, writeBatch } from 'firebase/firestore';
+import { db, auth, collection, addDoc, serverTimestamp, query, orderBy, limit, onSnapshot, getDocs, writeBatch } from '../lib/firebase';
 
 interface DoubtSolverChatProps {
   showToast: (msg: string) => void;
@@ -190,7 +189,7 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center text-xl">🤖</div>
           <div>
-            <div className="text-sm font-bold leading-none">AI Tutor</div>
+            <div className="text-sm font-bold leading-none">VidyaGuru</div>
             <div className="text-[10px] opacity-70 mt-1 uppercase font-bold tracking-widest">Always active</div>
           </div>
         </div>

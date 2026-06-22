@@ -13,8 +13,7 @@ import {
 import { cn } from '../lib/utils';
 import { Mistake } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { db, OperationType, handleFirestoreError } from '../lib/firebase';
-import { collection, query, getDocs, doc, setDoc, deleteDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { db, OperationType, handleFirestoreError, collection, query, getDocs, doc, setDoc, deleteDoc, writeBatch, serverTimestamp } from '../lib/firebase';
 import { fetchQBankSimilarQuestion } from '../services/geminiService';
 import { updateChapterMasteryState } from '../utils/masteryHelper';
 import { recordEvent } from '../services/analytics';

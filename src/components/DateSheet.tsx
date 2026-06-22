@@ -52,7 +52,7 @@ export default function DateSheet({ navigateTo, showToast }: DateSheetProps) {
 
       <div className="space-y-2 mb-10">
         <h2 className="text-3xl font-display tracking-tight">Exam Date Sheet</h2>
-        <p className="text-sm text-ink2">Track your board exam schedule. The study planner will auto-adjust based on these dates.</p>
+        <p className="text-sm text-ink2">Track your board exam schedule. The Path Planner will auto-adjust based on these dates.</p>
       </div>
 
       <div className="space-y-4">

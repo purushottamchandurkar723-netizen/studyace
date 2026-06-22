@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { doc, setDoc, getDocs, collection, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db, OperationType, handleFirestoreError } from '../lib/firebase';
+import { db, OperationType, handleFirestoreError, doc, setDoc, getDocs, collection, serverTimestamp, writeBatch } from '../lib/firebase';
 
 // Debounce queue setup for cloud synchronization
 const pendingSyncs = new Map<string, any>();
@@ -76,12 +75,16 @@ export async function pullCloudSync(userId: string, showToast?: (msg: string) =>
       showToast('All learning data synchronized from Cloud.');
     }
     return true;
-  } catch (error) {
-    console.error('[CloudSync] Failed to pull data from Cloud:', error);
-    try {
-      handleFirestoreError(error, OperationType.GET, `users/${userId}/syncData`);
-    } catch (e) {
-      // Ignored
+  } catch (error: any) {
+    if (error && (error.code === 'unavailable' || error.message?.includes('offline') || error.message?.includes('network') || error.message?.includes('fetch'))) {
+      console.warn('[CloudSync] System is running in offline mode. Cloud synchronization will resume automatically when internet access is restored.');
+    } else {
+      console.error('[CloudSync] Failed to pull data from Cloud:', error);
+      try {
+        handleFirestoreError(error, OperationType.GET, `users/${userId}/syncData`);
+      } catch (e) {
+        // Ignored
+      }
     }
     return false;
   }

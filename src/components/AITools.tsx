@@ -7,31 +7,65 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Screen } from '../App';
 import { getAIResponse, fetchFlashcardsFromAI } from '../services/geminiService';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, MessageSquare, CheckCircle, Trophy, RefreshCw, Sparkles, Image as ImageIcon, Search, Settings, ShieldCheck, AlertCircle, Layers, ChevronLeft, ChevronRight, Save, BookOpen } from 'lucide-react';
+import { ArrowLeft, MessageSquare, CheckCircle, Trophy, RefreshCw, Sparkles, Image as ImageIcon, Search, Settings, ShieldCheck, AlertCircle, Layers, ChevronLeft, ChevronRight, Save, BookOpen, FlaskConical, Upload, Trash2 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
 import { TestHistoryItem } from '../types';
 import { SUBJECTS } from '../constants';
-import { db, auth } from '../lib/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db, auth, collection, addDoc, serverTimestamp } from '../lib/firebase';
+
+import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 
 interface AIToolsProps {
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null) => void;
   showToast: (msg: string) => void;
 }
 
-type AITab = 'doubt' | 'notebook' | 'answer' | 'rank' | 'flashcards' | 'settings';
+type AITab = 'doubt' | 'notebook' | 'answer' | 'rank' | 'flashcards';
 
 import DoubtSolverChat from './DoubtSolverChat';
 import NotebookBuddy from './NotebookBuddy';
 
 export default function AITools({ navigateTo, showToast }: AIToolsProps) {
+  const { profile } = useAuth();
+  const { settings } = useSettings();
   const [activeTab, setActiveTab] = useState<AITab>('doubt');
   
+  if (settings.premiumEnabled && profile?.plan !== 'premium' && profile?.role !== 'owner') {
+    return (
+      <div className="max-w-[780px] mx-auto px-4 py-8 pb-32 flex flex-col items-center justify-center text-center animate-fadeIn min-h-[70vh]">
+        <div className="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center mb-6">
+          <FlaskConical className="w-10 h-10 text-emerald-500" />
+        </div>
+        <h2 className="text-2xl font-display font-black text-ink mb-2">Premium Feature</h2>
+        <p className="text-xs text-ink3 mb-8 max-w-sm leading-relaxed">VidyaGuru and smart tools are an exclusive feature to empower your study with the latest capabilities.</p>
+        <button 
+          onClick={() => navigateTo('subscription')}
+          className="px-8 py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95"
+        >
+          Upgrade to Premium
+        </button>
+      </div>
+    );
+  }
+
   // Answer Checker State
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
+  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
   const [acResult, setAcResult] = useState<any>(null);
   const [acLoading, setAcLoading] = useState(false);
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (ev) => setUploadedImage(ev.target?.result as string);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const removeImage = () => setUploadedImage(null);
 
   // Rank Predictor State
   const [scores, setScores] = useState(['', '', '', '', '']);
@@ -91,16 +125,17 @@ export default function AITools({ navigateTo, showToast }: AIToolsProps) {
   };
 
   const checkAns = async () => {
-    if (!question || answer.length < 20) {
-      showToast('Please enter both question and a detailed answer.');
+    if (!question || (answer.length < 20 && !uploadedImage)) {
+      showToast('Please enter a question and either type a detailed answer or upload an image.');
       return;
     }
     setAcLoading(true);
     setAcResult(null);
     try {
-      const prompt = `You are a CBSE Class 10 examiner. Evaluate the student's answer.
+      const prompt = `You are an examiner. Evaluate the student's answer.
 Question: ${question}
-Student's answer: ${answer}
+Student's typed answer: ${answer}
+${uploadedImage ? 'There is also an image provided containing the student\'s handwritten answer. Read the handwritten sheet carefully.' : ''}
 
 Evaluate strictly:
 1. Score out of 10
@@ -108,12 +143,12 @@ Evaluate strictly:
 3. One improvement tip
 
 Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
-      const raw = await getAIResponse(prompt);
+      const raw = await getAIResponse(prompt, uploadedImage || undefined);
       const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
       const res = JSON.parse(jt);
       setAcResult(res);
     } catch (e) {
-      showToast('Evaluation failed. Try typing a longer answer.');
+      showToast('Evaluation failed. Please try again.');
     } finally {
       setAcLoading(false);
     }
@@ -192,12 +227,11 @@ Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
 
       <div className="flex gap-2 p-1.5 bg-surface2 border border-border rounded-[24px] mb-8 overflow-x-auto no-scrollbar shadow-inner">
         {[
-          { id: 'doubt', label: 'Doubt Solver', icon: MessageSquare },
+          { id: 'doubt', label: 'DoubtMate', icon: MessageSquare },
           { id: 'notebook', label: 'Study Notebook', icon: BookOpen },
           { id: 'answer', label: 'Answer Checker', icon: CheckCircle },
           { id: 'flashcards', label: 'Flashcards', icon: Layers },
           { id: 'rank', label: 'Rank Predictor', icon: Trophy },
-          { id: 'settings', label: 'Security', icon: ShieldCheck },
         ].map(tab => (
           <button
             key={tab.id}
@@ -258,10 +292,49 @@ Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
                   />
                 </div>
 
-                <div className="p-4 border-2 border-dashed border-border rounded-2xl text-center space-y-1 group cursor-pointer hover:bg-orange-lt hover:border-orange/30 transition-all">
-                  <ImageIcon className="w-6 h-6 mx-auto text-ink3 group-hover:text-orange" />
-                  <div className="text-xs font-bold">Upload Handwritten Answer</div>
-                  <p className="text-[10px] text-ink3">Coming soon: AI OCR support</p>
+                <div className="space-y-1">
+                  <span className="text-[9px] font-black uppercase tracking-widest text-ink3 mb-2 block">Upload Handwritten Answer</span>
+                  {!uploadedImage ? (
+                    <label 
+                      htmlFor="image-upload-aitools"
+                      className="p-4 border-2 border-dashed border-border rounded-2xl text-center space-y-1 group cursor-pointer hover:bg-orange-lt hover:border-orange/30 transition-all flex flex-col items-center"
+                    >
+                      <ImageIcon className="w-6 h-6 mx-auto text-ink3 group-hover:text-orange" />
+                      <div className="text-xs font-bold">Select Image...</div>
+                      <p className="text-[10px] text-ink3">Upload your handwritten answer sheet</p>
+                      <input 
+                        type="file" 
+                        id="image-upload-aitools" 
+                        accept="image/*" 
+                        onChange={handleImageChange} 
+                        className="hidden" 
+                      />
+                    </label>
+                  ) : (
+                    <div className="flex items-center justify-between p-3 bg-surface2 border border-border rounded-xl gap-2 animate-fadeIn">
+                      <div className="flex items-center gap-3 overflow-hidden">
+                        <div className="w-12 h-12 rounded-lg border border-border bg-neutral-100 dark:bg-neutral-850 overflow-hidden shrink-0 flex items-center justify-center">
+                          <img 
+                            src={uploadedImage} 
+                            alt="Uploaded Written Answer Sheet" 
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="min-w-0 text-left">
+                          <p className="text-[11px] font-black text-ink leading-tight truncate">Written Answer Sheet</p>
+                          <span className="text-[10px] font-bold text-green-500">Image Loaded & Ready to check</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={removeImage}
+                        className="p-2 hover:bg-red-50 dark:hover:bg-red-950/20 text-red-500 rounded-lg shrink-0 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <button 
@@ -575,65 +648,6 @@ Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
             </div>
           )}
 
-          {activeTab === 'settings' && (
-            <div className="space-y-6">
-              <div className="bg-surface p-6 rounded-3xl border border-border shadow-sm space-y-6">
-                <div className="space-y-2">
-                  <h3 className="text-sm font-bold flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-green-600" />
-                    AI Provider Security
-                  </h3>
-                  <p className="text-xs text-ink3">All third-party API keys are strictly handled on our secure server. Your connection to AI providers is encrypted and safe.</p>
-                </div>
-
-                <div className="space-y-4 pt-4 border-t border-border/50">
-                  <button 
-                    onClick={testConnection}
-                    disabled={testing}
-                    className="w-full bg-surface2 border border-border p-3 rounded-xl text-xs font-bold hover:bg-surface3 transition-all flex items-center justify-center gap-2 group"
-                  >
-                    {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 group-hover:rotate-180 transition-transform duration-500" />}
-                    Test API Connections
-                  </button>
-
-                  {testResults && (
-                    <div className="space-y-3">
-                      {Object.entries(testResults).map(([key, info]: [string, any]) => (
-                        <div key={key} className="flex items-center justify-between p-3 bg-surface2 rounded-xl border border-border">
-                          <div className="capitalize text-xs font-bold">{key}</div>
-                          <div className="flex items-center gap-2">
-                            {info.status === 'ok' ? (
-                              <span className="flex items-center gap-1 text-[10px] font-black text-green-600 uppercase">
-                                <CheckCircle className="w-3 h-3" /> Ready
-                              </span>
-                            ) : info.status === 'configured' ? (
-                                <span className="flex items-center gap-1 text-[10px] font-black text-blue-600 uppercase">
-                                <CheckCircle className="w-3 h-3" /> Confirmed
-                              </span>
-                            ) : info.status === 'missing' ? (
-                              <span className="flex items-center gap-1 text-[10px] font-black text-ink3 uppercase">
-                                <AlertCircle className="w-3 h-3" /> Not Configured
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 text-[10px] font-black text-red-600 uppercase">
-                                <AlertCircle className="w-3 h-3" /> Error
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="bg-blue-lt p-4 rounded-2xl border border-blue-100">
-                  <p className="text-[10px] leading-relaxed text-blue-800 font-medium">
-                    <b>Note:</b> If status is "Not Configured", please add your keys (GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY) in the App Settings.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
         </motion.div>
       </AnimatePresence>
     </div>

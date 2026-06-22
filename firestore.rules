@@ -75,6 +75,7 @@ service cloud.firestore {
              'totalOut' in data && 'attempts' in data && 'lastDate' in data;
     }
 
+    // Flashcard
     function isValidFlashcard(data) {
       return 'front' in data && data['front'] is string && data['front'].size() <= 2000 &&
              'back' in data && data['back'] is string && data['back'].size() <= 2000 &&
@@ -100,7 +101,18 @@ service cloud.firestore {
 
     function isValidSyncData(data) {
       return 'value' in data && data['value'] is string && data['value'].size() <= 1048576 &&
-             'updatedAt' in data && data['updatedAt'] == request.time;
+             'updatedAt' in data;
+    }
+
+    function isValidSyncKey(id) {
+      return id is string && id.size() <= 128;
+    }
+
+    function isValidCustomPYQ(data) {
+      return 'subjectKey' in data && data['subjectKey'] is string &&
+             'chapterName' in data && data['chapterName'] is string &&
+             'question' in data && data['question'] is string &&
+             'answer' in data && data['answer'] is string;
     }
 
     function isValidFeedback(data) {
@@ -137,12 +149,12 @@ service cloud.firestore {
 
     match /leaderboard/{userId} {
       allow get: if isVerified();
-      allow list: if isVerified() && resource.data.userId is string;
+      allow list: if isVerified();
       allow create: if isOwner(userId) && isValidId(userId) && isValidLeaderboardEntry(incoming()) && (
-        !('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time
+        !('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time
       );
       allow update: if isOwner(userId) && isValidLeaderboardEntry(incoming()) && (
-        !('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time || !('updatedAt' in existing()) || incoming()['updatedAt'] == existing()['updatedAt']
+        !('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || !('updatedAt' in resource.data) || request.resource.data.updatedAt == resource.data.updatedAt
       );
     }
 
@@ -150,20 +162,20 @@ service cloud.firestore {
       allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
       allow list: if isOwnerRole() || isTeacherRole();
       allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming()) &&
-                    (incoming().role == 'student' || (incoming().role == 'owner' && isOwnerEmail())) &&
-                    (!('createdAt' in incoming()) || incoming()['createdAt'] == request.time) &&
-                    (!('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time);
+                    (request.resource.data.role == 'student' || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time) &&
+                    (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time);
       allow update: if (isOwner(userId) && isValidUser(incoming()) && 
-                    (incoming().role == existing().role || (incoming().role == 'owner' && isOwnerEmail()))) || 
+                    (request.resource.data.role == resource.data.role || (request.resource.data.role == 'owner' && isOwnerEmail()))) || 
                     (isOwnerRole() && isValidUser(incoming()));
       allow delete: if isOwnerRole();
 
       match /plans/current {
         allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
         allow create: if isOwner(userId) && isValidAdaptivePlan(incoming()) &&
-                      (!('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time);
+                      (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time);
         allow update: if isOwner(userId) && isValidAdaptivePlan(incoming()) && (
-                      !('updatedAt' in incoming()) || incoming()['updatedAt'] == request.time || !('updatedAt' in existing()) || incoming()['updatedAt'] == existing()['updatedAt']
+                      !('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || !('updatedAt' in resource.data) || request.resource.data.updatedAt == resource.data.updatedAt
                     );
         allow delete: if isOwner(userId);
       }
@@ -196,28 +208,40 @@ service cloud.firestore {
       }
 
       match /syncData/{key} {
-        allow get, list: if isOwner(userId) || isOwnerRole() || isTeacherRole();
-        allow create: if isOwner(userId) && isValidId(key) && isValidSyncData(incoming());
-        allow update: if isOwner(userId) && isValidId(key) && isValidSyncData(incoming());
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSyncKey(key) && isValidSyncData(incoming());
+        allow update: if isOwner(userId) && isValidSyncKey(key) && isValidSyncData(incoming());
         allow delete: if isOwner(userId);
       }
+
+      match /custom_pyqs/{pyqId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(pyqId) && isValidCustomPYQ(incoming());
+        allow update: if isOwner(userId) && isValidId(pyqId) && isValidCustomPYQ(incoming());
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /app_settings/{docId} {
+      allow read: if true;
+      allow create, update, delete: if isOwnerRole();
     }
 
     match /lectures/{lectureId} {
       allow get, list: if isVerified();
       allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(lectureId) && isValidLecture(incoming()) &&
-                    (!('createdAt' in incoming()) || incoming()['createdAt'] == request.time);
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
       allow update: if (isOwnerRole() || isTeacherRole()) && isValidLecture(incoming()) &&
-                    (!('createdAt' in incoming()) || !('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+                    (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isOwnerRole() || isTeacherRole();
     }
 
     match /customTests/{testId} {
       allow get, list: if isVerified();
       allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(testId) && isValidCustomTest(incoming()) &&
-                    (!('createdAt' in incoming()) || incoming()['createdAt'] == request.time);
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
       allow update: if (isOwnerRole() || isTeacherRole()) && isValidCustomTest(incoming()) &&
-                    (!('createdAt' in incoming()) || !('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+                    (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isOwnerRole() || isTeacherRole();
     }
   }

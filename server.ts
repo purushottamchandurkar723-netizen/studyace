@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = 3000;
 
   app.use(express.json({ limit: "15mb" }));
 
@@ -36,39 +36,53 @@ async function startServer() {
     params: { model: string; contents: any; config?: any },
     maxRetries = 3
   ) {
-    let delay = 500;
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        return await aiClient.models.generateContent(params);
-      } catch (error: any) {
-        const errStr = (error.message || String(error) || "").toLowerCase();
-        // Quota exhaustion or rate limits should fail-fast to trigger fallback instantly
-        const isQuotaOrRateLimit =
-          error.status === 429 ||
-          errStr.includes("quota") ||
-          errStr.includes("exhausted") ||
-          errStr.includes("limit") ||
-          errStr.includes("resource_exhausted") ||
-          errStr.includes("resource exhausted");
+    const modelsToTry = [params.model];
+    if (params.model === "gemini-3.5-flash") {
+      modelsToTry.push("gemini-flash-latest");
+    }
 
-        const isTransient =
-          !isQuotaOrRateLimit && (
-            error.status === 503 ||
-            error.status === 408 ||
-            error.message?.includes("503") ||
-            error.message?.includes("UNAVAILABLE") ||
-            attempt === 1
-          );
+    let lastError: any = null;
 
-        if (isTransient && attempt < maxRetries) {
-          console.warn(`Gemini API error (attempt ${attempt}/${maxRetries}): ${error.message || error}. Retrying in ${delay}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delay));
-          delay *= 2.5;
-        } else {
-          throw error;
+    for (const modelName of modelsToTry) {
+      const currentParams = { ...params, model: modelName };
+      let delay = 500;
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          console.log(`Executing generateContent on model: ${modelName} (attempt ${attempt}/${maxRetries})`);
+          return await aiClient.models.generateContent(currentParams);
+        } catch (error: any) {
+          lastError = error;
+          const errStr = (error.message || String(error) || "").toLowerCase();
+          // Quota exhaustion or rate limits should fail-fast to trigger fallback instantly
+          const isQuotaOrRateLimit =
+            error.status === 429 ||
+            errStr.includes("quota") ||
+            errStr.includes("exhausted") ||
+            errStr.includes("limit") ||
+            errStr.includes("resource_exhausted") ||
+            errStr.includes("resource exhausted");
+
+          const isTransient =
+            !isQuotaOrRateLimit && (
+              error.status === 503 ||
+              error.status === 408 ||
+              error.message?.includes("503") ||
+              error.message?.includes("UNAVAILABLE") ||
+              attempt === 1
+            );
+
+          if (isTransient && attempt < maxRetries) {
+            console.warn(`Gemini API error for model ${modelName} (attempt ${attempt}/${maxRetries}): ${error.message || error}. Retrying in ${delay}ms...`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            delay *= 2.5;
+          } else {
+            console.warn(`Model ${modelName} failed. Error: ${error.message || error}`);
+            break; // Break the retry loop for this model, fallback to next model
+          }
         }
       }
     }
+    throw lastError;
   }
 
   async function getGroqResponse(prompt: string) {
@@ -597,10 +611,6 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         text: "Study materials locked. Choose any topic under Study Plan or CBSE News to trigger local guides."
       });
     }
-  });
-
-  app.get("/api/health", (req, res) => {
-    res.json({ status: "ok", timestamp: new Date().toISOString() });
   });
 
   app.get("/api/test-keys", async (req, res) => {

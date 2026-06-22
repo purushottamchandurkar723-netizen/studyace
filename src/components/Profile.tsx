@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import { Screen } from '../App';
 import { 
   User, 
@@ -35,13 +36,11 @@ import {
   Info,
   FileText,
   LifeBuoy,
-  Send,
-  Download
+  Send
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { loadItem, saveItem } from '../lib/utils';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, doc, setDoc, serverTimestamp } from '../lib/firebase';
 import { getBadgeStatuses, BadgeStatus } from '../utils/badgeHelper';
 
 const ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -69,17 +68,17 @@ const AVATARS = [
 interface ProfileProps {
   navigateTo: (s: Screen) => void;
   showToast: (msg: string) => void;
-  canInstall?: boolean;
-  handleInstallApp?: () => void;
 }
 
-export default function Profile({ navigateTo, showToast, canInstall, handleInstallApp }: ProfileProps) {
-  const { user, profile, updateProfileCustom, logout, setAuthModalOpen } = useAuth();
+export default function Profile({ navigateTo, showToast }: ProfileProps) {
+  const { user, profile, updateProfileCustom, logout, setAuthModalOpen, selectedClass, setSelectedClass } = useAuth();
+  const { settings } = useSettings();
   const [progStats, setProgStats] = useState({ avgPct: 0, count: 0 });
   const [syncing, setSyncing] = useState(false);
   const [activeLanguage, setActiveLanguage] = useState<string>(() => loadItem('vidypath_active_language', 'hindi'));
   const [badges, setBadges] = useState<BadgeStatus[]>([]);
   const [selectedBadge, setSelectedBadge] = useState<BadgeStatus | null>(null);
+  const [showClassChangeModal, setShowClassChangeModal] = useState(false);
 
   // Profile Edit fields
   const [isEditing, setIsEditing] = useState(false);
@@ -101,6 +100,8 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
   const [supportMessage, setSupportMessage] = useState('');
   const [supportEmail, setSupportEmail] = useState('');
   const [supportSubmitting, setSupportSubmitting] = useState(false);
+
+  const isPremium = profile?.plan === 'premium' || profile?.role === 'owner';
 
   useEffect(() => {
     if (user?.email && !supportEmail) {
@@ -263,6 +264,17 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
     }
   };
 
+  const confirmClassSwitch = async (newClass: string) => {
+    try {
+      await setSelectedClass(newClass);
+      showToast(`🎉 Successfully loaded ${newClass} workspace!`);
+      setShowClassChangeModal(false);
+      navigateTo('home');
+    } catch (err: any) {
+      showToast("Failed to switch class: " + err.message);
+    }
+  };
+
   const updateLanguage = async (lang: string) => {
     setActiveLanguage(lang);
     saveItem('vidypath_active_language', lang);
@@ -331,46 +343,93 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
 
   return (
     <div className="max-w-[780px] mx-auto px-4 py-8 pb-32 space-y-8 animate-fadeUp">
-      {/* Header Profile Info */}
-      <div className="flex flex-col items-center text-center space-y-4">
-        <div className="relative group">
-          {userPhoto && userPhoto.length > 4 ? (
-            <img 
-              src={userPhoto} 
-              alt="Profile" 
-              className="w-24 h-24 rounded-[36px] border-4 border-orange shadow-2xl group-hover:rotate-3 transition-transform duration-500 object-cover" 
-            />
-          ) : (
-            <div className="w-24 h-24 rounded-[36px] bg-orange-lt flex items-center justify-center text-4xl border-4 border-orange shadow-2xl group-hover:rotate-3 transition-transform duration-500 font-bold select-none text-orange">
-              {userPhoto || <User className="w-12 h-12" />}
+      {/* Prime Profile layout requested by the user */}
+      <div className="bg-surface rounded-[40px] border border-border shadow-xl p-6 sm:p-8 space-y-6 text-left relative overflow-hidden">
+        {/* Decorative ambient subtle circle */}
+        <div className="absolute top-0 right-0 w-32 h-32 bg-orange/5 rounded-full blur-2xl -mr-12 -mt-12 pointer-events-none"></div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
+          <div className="flex items-center gap-4">
+            <div className="relative group shrink-0">
+              {userPhoto && userPhoto.length > 4 ? (
+                <img 
+                  src={userPhoto} 
+                  alt="Profile" 
+                  className="w-16 h-16 rounded-2xl border-2 border-orange shadow-md object-cover animate-pulse" 
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-orange-lt flex items-center justify-center text-2xl border-2 border-orange shadow-md font-bold font-display select-none text-orange shrink-0">
+                  {userPhoto || '🦊'}
+                </div>
+              )}
+              <div className="absolute -bottom-1 -right-1 bg-green-500 text-white p-1 rounded-md border-2 border-surface shadow-md">
+                <ShieldCheck className="w-3.5 h-3.5" />
+              </div>
             </div>
-          )}
-          <div className="absolute -bottom-2 -right-2 bg-green-500 text-white p-1.5 rounded-xl border-4 border-bg shadow-lg">
-            <ShieldCheck className="w-4 h-4" />
+
+            <div>
+              <h2 className="text-xl font-display font-black text-ink">{profile?.name || user.displayName || 'Bright Scholar'}</h2>
+              <p className="text-xs text-ink3 mt-0.5 leading-none">{user.email}</p>
+            </div>
           </div>
-        </div>
-        
-        <div className="space-y-1">
-          <h2 className="text-3xl font-display tracking-tight text-ink">{profile?.name || user.displayName || 'Bright Scholar'}</h2>
-          <p className="text-sm text-ink3 font-medium">{user.email}</p>
+
+          <div className="flex flex-wrap gap-2 pt-1 sm:pt-0">
+            <button 
+              type="button"
+              onClick={() => setIsEditing(!isEditing)}
+              className="px-3.5 py-1.5 bg-surface2 hover:bg-surface3 text-[10px] uppercase tracking-widest font-black border border-border text-ink rounded-xl transition-all shadow-3xs active:scale-95 cursor-pointer flex items-center gap-1 shrink-0"
+            >
+              <User className="w-3.5 h-3.5 text-orange" />
+              {isEditing ? 'Cancel Edit' : 'Edit Profile'}
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex flex-wrap gap-2 justify-center">
-            <span className="px-3 py-1 bg-blue-lt text-blue-500 border border-blue-mid rounded-full text-[10px] font-black uppercase tracking-widest">{profile?.class || 'CBSE Class 10'}</span>
-            <span className="px-3 py-1 bg-orange-lt text-orange border border-orange-mid rounded-full text-[10px] font-black uppercase tracking-widest">Session 2026-27</span>
-            {profile?.school && (
-              <span className="px-3 py-1 bg-purple-50 text-purple-600 border border-purple-200 rounded-full text-[10px] font-black uppercase tracking-widest">🏫 {profile.school}</span>
+        {/* Current Class / Status section */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border/60 relative z-10">
+          <div className="bg-surface2/30 p-4 rounded-2xl border border-border/70 flex flex-col justify-between">
+            <span className="text-[9px] font-black uppercase tracking-[0.15em] text-ink3 block">Current Class</span>
+            <div className="mt-2 text-sm font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+              <span>🎓 {profile?.class || 'CBSE Class 10'}</span>
+            </div>
+            <p className="text-[9px] text-ink3 leading-snug mt-1">Syllabus matches latest guidelines</p>
+          </div>
+
+          <div className="bg-surface2/30 p-4 rounded-2xl border border-border/70 flex flex-col justify-between">
+            <span className="text-[9px] font-black uppercase tracking-[0.15em] text-ink3 block">Subscription Status</span>
+            <div className={`mt-2 text-sm font-bold flex items-center gap-1.5 ${isPremium ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
+              <span className={`w-2.5 h-2.5 rounded-full inline-block ${isPremium ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+              <span className="capitalize">{isPremium ? (profile?.role === 'owner' ? 'Owner Access' : 'Premium Plan') : 'Free Plan'}</span>
+            </div>
+            <p className="text-[9px] text-ink3 leading-snug mt-1">
+              {isPremium ? 'Access to simulation and VidyaGuru' : 'Basic syllabus access'}
+            </p>
+            {!isPremium && (
+              <button 
+                onClick={() => navigateTo('subscription')}
+                className="mt-3 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-[9px] font-black uppercase tracking-widest text-center transition-all inline-block w-fit"
+              >
+                Upgrade Plan
+              </button>
             )}
           </div>
-          
-          <button 
-            type="button"
-            onClick={() => setIsEditing(!isEditing)}
-            className="mt-2 px-4 py-2 bg-surface text-ink hover:text-orange text-[10px] uppercase tracking-widest font-black border border-border hover:border-orange rounded-xl transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center gap-1.5"
+        </div>
+
+        {/* Action layout requested by user */}
+        <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-border/40 relative z-10">
+          <button
+            onClick={() => setShowClassChangeModal(true)}
+            className="flex-1 py-3.5 bg-orange hover:bg-orange/95 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all text-center hover:scale-[1.01] active:scale-[95] cursor-pointer shadow-md shadow-orange/15 flex items-center justify-center gap-1.5 font-bold"
           >
-            <User className="w-3.5 h-3.5" />
-            {isEditing ? 'Cancel Editing' : 'Edit Profile Details'}
+            <span>Change Class</span>
+            <BookOpen className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => setShowSignOutConfirm(true)}
+            className="flex-1 py-3.5 bg-surface hover:bg-surface2 border border-border text-ink rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all text-center active:scale-[95] cursor-pointer flex items-center justify-center gap-1.5 font-bold"
+          >
+            <span>Logout Account</span>
+            <LogOut className="w-3.5 h-3.5 text-red-500" />
           </button>
         </div>
       </div>
@@ -723,39 +782,53 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
 
       <div className="space-y-3">
         <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ink3 ml-4">Preferences</h3>
-        <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden p-6 space-y-6">
-          <div className="flex items-center gap-4 group cursor-default">
-            <div className="w-12 h-12 bg-white rounded-2xl border border-border flex items-center justify-center text-ink shadow-sm">
-              <Globe className="w-5 h-5" />
+        {selectedClass === 'CBSE Class 10' ? (
+          <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden p-6 space-y-6">
+            <div className="flex items-center gap-4 group cursor-default">
+              <div className="w-12 h-12 bg-white rounded-2xl border border-border flex items-center justify-center text-ink shadow-sm">
+                <Globe className="w-5 h-5" />
+              </div>
+              <div className="flex-1 text-left">
+                <div className="text-sm font-bold">Subject Selection</div>
+                <p className="text-[10px] text-ink3">Choose your optional second language</p>
+              </div>
             </div>
-            <div className="flex-1 text-left">
-              <div className="text-sm font-bold">Subject Selection</div>
-              <p className="text-[10px] text-ink3">Choose your optional second language</p>
-            </div>
-          </div>
 
-          <div className="flex flex-col sm:flex-row gap-2 bg-surface2 p-1.5 rounded-2xl border border-border">
-            {[
-              { id: 'hindi', label: 'Hindi A' },
-              { id: 'hindi_b', label: 'Hindi B' },
-              { id: 'marathi', label: 'Marathi' }
-            ].map((lang) => (
-              <button
-                key={lang.id}
-                onClick={() => updateLanguage(lang.id)}
-                className={cn(
-                  "flex-1 px-4 py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2",
-                  activeLanguage === lang.id 
-                    ? "bg-orange text-white shadow-lg shadow-orange/20" 
-                    : "bg-white text-ink3 border border-border/50 hover:border-orange/30 hover:text-ink"
-                )}
-              >
-                {activeLanguage === lang.id && <Globe className="w-3.5 h-3.5 animate-pulse" />}
-                {lang.label}
-              </button>
-            ))}
+            <div className="flex flex-col sm:flex-row gap-2 bg-surface2 p-1.5 rounded-2xl border border-border">
+              {[
+                { id: 'hindi', label: 'Hindi A' },
+                { id: 'hindi_b', label: 'Hindi B' },
+                { id: 'marathi', label: 'Marathi' }
+              ].map((lang) => (
+                <button
+                  key={lang.id}
+                  onClick={() => updateLanguage(lang.id)}
+                  className={cn(
+                    "flex-1 px-4 py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2",
+                    activeLanguage === lang.id 
+                      ? "bg-orange text-white shadow-lg shadow-orange/20" 
+                      : "bg-white text-ink3 border border-border/50 hover:border-orange/30 hover:text-ink"
+                  )}
+                >
+                  {activeLanguage === lang.id && <Globe className="w-3.5 h-3.5 animate-pulse" />}
+                  {lang.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden p-6 space-y-6 opacity-60">
+            <div className="flex items-center gap-4 group cursor-default">
+              <div className="w-12 h-12 bg-surface2 rounded-2xl border border-border flex items-center justify-center text-ink3 shadow-sm">
+                <Globe className="w-5 h-5" />
+              </div>
+              <div className="flex-1 text-left">
+                <div className="text-sm font-bold text-ink2">Subject Selection</div>
+                <p className="text-[10px] text-ink3">Hindi and Marathi are compulsory for Class 8 and 9</p>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden">
           <div className="p-6 flex items-center gap-4 border-b border-border group cursor-default">
@@ -820,33 +893,6 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
         <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ink3 ml-4">VidyPath Legal & Release Hub</h3>
         <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden p-3 divide-y divide-border/40">
           
-          {/* Install VidyPath PWA Trigger */}
-          <button 
-            type="button"
-            onClick={() => {
-              if (handleInstallApp && canInstall) {
-                handleInstallApp();
-              } else {
-                const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
-                if (isIOS) {
-                  showToast("iOS Install: Tap 'Share' in Safari toolbar, then select 'Add to Home Screen'!");
-                } else {
-                  showToast("VidyPath is fully installable! If you don't see the automated prompt, you're either already installed or your browser supports standard App downloads through the address bar.");
-                }
-              }
-            }}
-            className="w-full p-4 flex items-center gap-4 hover:bg-surface2 transition-all rounded-[24px] text-left cursor-pointer group"
-          >
-            <div className="w-11 h-11 bg-orange/15 text-orange rounded-2xl flex items-center justify-center shadow-3xs group-hover:scale-105 transition-transform shrink-0">
-              <Download className="w-5 h-5 animate-pulse" />
-            </div>
-            <div className="flex-1">
-              <div className="text-xs font-bold text-ink">Install VidyPath App</div>
-              <p className="text-[9px] text-ink3 leading-snug">Launch fullscreen, save files offline, run super fast, and pin to desktop/dock</p>
-            </div>
-            <ChevronRight className="w-4 h-4 text-ink3 group-hover:translate-x-1 transition-transform shrink-0" />
-          </button>
-
           {/* About Page Trigger */}
           <button 
             type="button"
@@ -1164,7 +1210,7 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
                     <p className="font-bold text-ink text-xs underline decoration-orange/40">Our High-Performance Modules:</p>
                     <ul className="space-y-2 text-[10px] list-disc pl-4">
                       <li>
-                        <strong className="text-ink">AI Doubt Solver:</strong> Zero-latency academic mentoring powered by Gemini server-side models. Instantly clear subject bottlenecks.
+                        <strong className="text-ink">DoubtMate:</strong> Zero-latency academic mentoring powered by Gemini server-side models. Instantly clear subject bottlenecks.
                       </li>
                       <li>
                         <strong className="text-ink">Board Test Simulation:</strong> Strict practice runs built to mirror direct CBSE standards, grading rubrics, and time constraints.
@@ -1173,7 +1219,7 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
                         <strong className="text-ink">Active Retrieval Hub:</strong> Multi-topic interactive chapters quizzes and revision flashcard systems using micro-interleaved techniques.
                       </li>
                       <li>
-                        <strong className="text-ink">Dynamic Study Planner:</strong> Auto-generated calendars that balance language, science, and math with smart feedback loops.
+                        <strong className="text-ink">Dynamic Path Planner:</strong> Auto-generated calendars that balance language, science, and math with smart feedback loops.
                       </li>
                     </ul>
                   </div>
@@ -1389,6 +1435,77 @@ export default function Profile({ navigateTo, showToast, canInstall, handleInsta
           <p className="text-[9px] font-bold text-ink3 opacity-40">Built with precision for CBSE Standards</p>
         </div>
       </div>
+
+      {showClassChangeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-surface max-w-sm w-full rounded-[36px] border border-border p-6 shadow-2xl relative space-y-5 text-left animate-scaleIn">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">🔄</span>
+                <div>
+                  <h4 className="text-xs font-black uppercase tracking-wider text-ink leading-none">Change Class</h4>
+                  <p className="text-[9px] font-black tracking-widest text-ink3 uppercase mt-1">Select academic grade</p>
+                </div>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setShowClassChangeModal(false)}
+                className="p-1.5 bg-surface2 hover:bg-surface3 border border-border text-ink3 hover:text-ink rounded-full transition-all cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <p className="text-[10px] text-ink3 leading-relaxed font-semibold">
+                Changing your class will instantly update your profile and load the new dashboard. Notes, mock tests, and questions will align automatically.
+              </p>
+
+              <div className="space-y-2">
+                {['CBSE Class 10', 'CBSE Class 9', 'CBSE Class 8']
+                  .filter(cls => {
+                    if (cls === 'CBSE Class 10') return settings.class10Enabled;
+                    if (cls === 'CBSE Class 9') return settings.class9Enabled;
+                    if (cls === 'CBSE Class 8') return settings.class8Enabled;
+                    return false;
+                  })
+                  .map((cls) => {
+                  const isCurrentClass = selectedClass === cls;
+                  return (
+                    <button
+                      key={cls}
+                      onClick={() => confirmClassSwitch(cls)}
+                      className={cn(
+                        "w-full px-4 py-3 border rounded-2xl text-left text-xs font-bold transition-all relative flex items-center justify-between cursor-pointer",
+                        isCurrentClass 
+                          ? "border-orange bg-orange-lt text-orange font-black" 
+                          : "border-border hover:bg-surface2 text-ink"
+                      )}
+                    >
+                      <span>{cls}</span>
+                      {isCurrentClass ? (
+                        <span className="px-2.5 py-0.5 bg-orange text-white text-[8px] font-black uppercase tracking-wider rounded-md">Active</span>
+                      ) : (
+                        <span className="text-[10px] text-ink3 font-black uppercase tracking-widest">Switch</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowClassChangeModal(false)}
+                className="flex-grow py-3 border border-border bg-surface hover:bg-surface2 text-[10px] font-black uppercase tracking-wider text-ink rounded-2xl transition-all cursor-pointer text-center font-bold"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -5,20 +5,20 @@
 
 import React from 'react';
 import { Screen } from '../App';
-import { Sun, Moon, BarChart2, BookOpen, PenTool, LayoutGrid, Calendar, FileText, CheckCircle2, FlaskConical, User, LogOut, LogIn, Cloud, CloudOff, ClipboardList, Trophy, Lightbulb, Award, ShieldCheck, Download } from 'lucide-react';
+import { Sun, Moon, BarChart2, BookOpen, PenTool, LayoutGrid, Calendar, FileText, CheckCircle2, FlaskConical, User, LogOut, LogIn, Cloud, CloudOff, ClipboardList, Trophy, Lightbulb, Award, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '../context/SettingsContext';
 import { cn } from '../lib/utils';
 
 interface NavProps {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null, topic?: string | null) => void;
-  canInstall?: boolean;
-  handleInstallApp?: () => void;
 }
 
-export default function Nav({ theme, toggleTheme, navigateTo, canInstall, handleInstallApp }: NavProps) {
-  const { user, profile, setAuthModalOpen, logout } = useAuth();
+export default function Nav({ theme, toggleTheme, navigateTo }: NavProps) {
+  const { user, profile, setAuthModalOpen, logout, selectedClass, setSelectedClass } = useAuth();
+  const { settings } = useSettings();
 
   return (
     <nav className="flex items-center justify-between px-4 py-3 bg-surface/90 backdrop-blur-md border-b border-border sticky top-0 z-50 shadow-sm">
@@ -37,7 +37,7 @@ export default function Nav({ theme, toggleTheme, navigateTo, canInstall, handle
             { id: 'tracker' as Screen, label: 'Progress', icon: BarChart2 },
             { id: 'mastery-dashboard' as Screen, label: 'Mastery', icon: Award },
             { id: 'leaderboard' as Screen, label: 'Leaderboard', icon: Trophy },
-            { id: 'planner' as Screen, label: 'Planner', icon: Calendar },
+            ...(settings.plannerEnabled ? [{ id: 'planner' as Screen, label: 'Path Planner', icon: Calendar }] : []),
             { id: 'revision-center' as Screen, label: 'Revision', icon: Lightbulb },
             { id: 'mistake-book' as Screen, label: 'Mistakes', icon: ClipboardList },
             ...(profile?.role === 'owner' 
@@ -70,20 +70,11 @@ export default function Nav({ theme, toggleTheme, navigateTo, canInstall, handle
       </div>
 
       <div className="flex items-center gap-3">
-        {canInstall && handleInstallApp && (
-          <button 
-            onClick={handleInstallApp}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[8px] font-black uppercase tracking-wider bg-orange text-white border border-orange rounded-xl hover:bg-orange/90 transition-all shadow-md shadow-orange/15 cursor-pointer"
-            title="Install VidyPath App"
-          >
-            <Download className="w-3 h-3" />
-            Install App
-          </button>
+        {selectedClass && (
+          <div className="px-3.5 py-1.5 text-[10px] uppercase font-black tracking-widest bg-orange-lt text-orange border border-orange-mid/30 rounded-full select-none">
+            {selectedClass}
+          </div>
         )}
-
-        <span className="hidden md:inline-flex items-center gap-1 px-3 py-1 text-[10px] uppercase font-bold tracking-widest bg-orange-lt text-orange border border-orange-mid rounded-full">
-          CBSE Class 10
-        </span>
 
         <button 
           onClick={toggleTheme}

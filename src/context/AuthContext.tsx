@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { 
-  User, 
+  auth, 
+  db,
+  doc, 
+  setDoc, 
+  serverTimestamp, 
+  onSnapshot,
   onAuthStateChanged, 
   signInWithPopup, 
   GoogleAuthProvider, 
@@ -8,9 +13,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile
-} from 'firebase/auth';
-import { auth, db } from '../lib/firebase';
-import { doc, setDoc, serverTimestamp, onSnapshot } from 'firebase/firestore';
+} from '../lib/firebase';
+import type { User } from '../lib/firebase';
 
 export interface StudentProfile {
   name: string;
@@ -22,6 +26,8 @@ export interface StudentProfile {
   secondLanguage: string;
   streak?: { count: number; lastActiveDate: string };
   role?: 'student' | 'teacher' | 'owner';
+  plan?: 'free' | 'premium';
+  isOnboarded?: boolean;
 }
 
 export const OWNER_EMAILS = [
@@ -48,6 +54,8 @@ interface AuthContextType {
   ) => Promise<void>;
   updateProfileCustom: (updates: Partial<StudentProfile>) => Promise<void>;
   logout: () => Promise<void>;
+  selectedClass: string;
+  setSelectedClass: (cls: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -57,6 +65,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
+
+  const [selectedClass, setSelectedClassInternal] = useState<string>(() => {
+    try {
+      return localStorage.getItem('vidypath_selected_class') || 'CBSE Class 10';
+    } catch {
+      return 'CBSE Class 10';
+    }
+  });
+
+  useEffect(() => {
+    if (profile?.class) {
+      setSelectedClassInternal(profile.class);
+      try {
+        localStorage.setItem('vidypath_selected_class', profile.class);
+      } catch (err) {}
+    }
+  }, [profile?.class]);
+
+  const setSelectedClass = async (cls: string) => {
+    setSelectedClassInternal(cls);
+    try {
+      localStorage.setItem('vidypath_selected_class', cls);
+    } catch (err) {}
+    
+    if (auth.currentUser && profile) {
+      try {
+        await updateProfileCustom({ class: cls });
+      } catch (err) {
+        console.error("Failed to update profile class in Cloud:", err);
+      }
+    }
+  };
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -104,14 +144,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const isOwnerEmail = u.email && OWNER_EMAILS.includes(u.email.toLowerCase());
             const defaultProfile: StudentProfile = {
               name: u.displayName || 'Bright Scholar',
-              class: 'CBSE Class 10',
+              class: selectedClass || 'CBSE Class 10',
               school: '',
               photoURL: u.photoURL || '',
               level: 'average',
               time: 60,
               secondLanguage: 'hindi',
               streak: { count: 0, lastActiveDate: '' },
-              role: isOwnerEmail ? 'owner' : 'student'
+              role: isOwnerEmail ? 'owner' : 'student',
+              plan: 'free',
+              isOnboarded: true
             };
             try {
               await setDoc(userRef, {
@@ -201,7 +243,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       time: 60,
       secondLanguage: 'hindi',
       streak: { count: 0, lastActiveDate: '' },
-      role: isOwnerEmail ? 'owner' : 'student'
+      role: isOwnerEmail ? 'owner' : 'student',
+      plan: 'free',
+      isOnboarded: true
     };
 
     await setDoc(userRef, {
@@ -250,7 +294,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInWithEmail, 
       signUpWithEmail, 
       updateProfileCustom, 
-      logout 
+      logout,
+      selectedClass,
+      setSelectedClass
     }}>
       {children}
     </AuthContext.Provider>

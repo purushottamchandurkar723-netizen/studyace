@@ -3,7 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-export async function getAIResponse(prompt: string): Promise<string> {
+function getStoredClass(): string {
+  try {
+    return localStorage.getItem('vidypath_selected_class') || 'CBSE Class 10';
+  } catch (e) {
+    return 'CBSE Class 10';
+  }
+}
+
+export async function getAIResponse(prompt: string, image?: string): Promise<string> {
   const finalPrompt = `${prompt}
 
 ---
@@ -18,7 +26,7 @@ CRITICAL STYLE & FORMATTING RULES:
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ prompt: finalPrompt }),
+      body: JSON.stringify({ prompt: finalPrompt, image }),
     });
 
     if (!response.ok) {
@@ -36,7 +44,7 @@ CRITICAL STYLE & FORMATTING RULES:
 
 export async function fetchFlashcardsFromAI(subjectLabel: string, chapterName: string): Promise<any[]> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are an expert CBSE Class 10 teacher. Generate 10 high-quality flashcards for the following subject and chapter.
+  const prompt = `You are an expert ${getStoredClass()} teacher. Generate 10 high-quality flashcards for the following subject and chapter.
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${langInstr}
@@ -44,7 +52,7 @@ ${langInstr}
 Requirements:
 1. Front: A concise question, term, or concept.
 2. Back: A clear, accurate, and high-yield explanation or definition.
-3. Focus on "must-know" facts, definitions, formulas, and concepts likely to appear in board exams.
+3. Focus on "must-know" facts, definitions, formulas, and concepts likely to appear in exams.
 4. Keep content punchy and easy to memorize.
 
 Return ONLY a valid JSON array of objects:
@@ -73,7 +81,7 @@ function getLanguageInstruction(subjectLabel: string): string {
 export async function fetchQuestionsFromAI(subjectLabel: string, chapterName: string, topic?: string): Promise<any[]> {
   const topicStr = topic ? `specifically from the sub-topic "${topic}"` : '';
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are a CBSE Class 10 teacher. Generate 5 MCQ questions from the given subject, chapter, and topic. Make them board exam level.
+  const prompt = `You are a ${getStoredClass()} teacher. Generate 5 MCQ questions from the given subject, chapter, and topic. Make them syllabus appropriate.
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${topicStr}
@@ -101,7 +109,7 @@ export async function fetchTopicsForChapter(subjectLabel: string, chapterName: s
   if (cached) return JSON.parse(cached);
 
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `List the 4-5 main sub-topics for CBSE Class 10 ${subjectLabel} chapter: "${chapterName}". 
+  const prompt = `List the 4-5 main sub-topics for ${getStoredClass()} ${subjectLabel} chapter: "${chapterName}". 
 Keep names short and specific to the syllabus.
 ${langInstr}
 Return ONLY a valid JSON array of strings: ["Topic 1", "Topic 2", ...]`;
@@ -120,7 +128,7 @@ Return ONLY a valid JSON array of strings: ["Topic 1", "Topic 2", ...]`;
 
 export async function fetchDiagramQuestions(subjectLabel: string, chapterName: string): Promise<any[]> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `Generate 5 diagram-based practice questions for CBSE Class 10 ${subjectLabel}, chapter: ${chapterName}.
+  const prompt = `Generate 5 diagram-based practice questions for ${getStoredClass()} ${subjectLabel}, chapter: ${chapterName}.
 Rules:
 - Focus ONLY on important diagrams/graphs/maps from this chapter.
 - Questions must be clear and exam-oriented.
@@ -208,7 +216,7 @@ Return STRICT JSON:
 }
 
 export async function fetchAdaptiveStudyPlan(timeMinutes: number, level: string, subjectsList: string[]): Promise<any> {
-  const prompt = `Generate a smart adaptive study plan for a CBSE Class 10 student.
+  const prompt = `Generate a smart adaptive study plan for a ${getStoredClass()} student.
 Available Daily Time: ${timeMinutes} minutes
 Performance Level: ${level}
 Focus Subjects: ${subjectsList.join(', ')}
@@ -265,7 +273,7 @@ Return STRICT JSON:
 
 export async function fetchSmartStudyPlan(subjectLabel: string, chapterName: string, level: string, timeMinutes: number): Promise<any> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `Generate a smart daily study plan for a CBSE Class 10 student.
+  const prompt = `Generate a smart daily study plan for a ${getStoredClass()} student.
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 Student Level: ${level}
@@ -310,7 +318,7 @@ export async function fetchBoardQuestions(type: string, subjectLabel: string, we
   else if (type === 'case') typeInstructions = `Generate ${count} case-based questions with a short passage followed by 3 sub-questions.`;
   else if (type === 'comp') typeInstructions = `Generate ${count} competency-based questions (real-life application). ${marks} marks each.`;
 
-  const prompt = `You are a CBSE Class 10 board exam paper setter for ${subjectLabel}.
+  const prompt = `You are an expert ${getStoredClass()} exam paper setter for ${subjectLabel}.
 ${typeInstructions}
 ${weakStr}
 ${langInstr}
@@ -336,7 +344,7 @@ For short/long/case/comp: [{"q":"question","ans_hint":"model answer hint","marks
 
 export async function fetchInteractiveDiagrams(subjectLabel: string, chapterName: string): Promise<any[]> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `Generate interactive diagram data for CBSE Class 10 ${subjectLabel}, chapter: ${chapterName}.
+  const prompt = `Generate interactive diagram data for ${getStoredClass()} ${subjectLabel}, chapter: ${chapterName}.
 Rules:
 - Identify 2-3 most important diagrams/concepts that are visual in nature (e.g., Human Eye, Heart, Electric Motor, Periodic Table section, Maps).
 - For each diagram, provide a title, a brief overview, and 5-6 interactive "parts" or "hotspots".
@@ -371,7 +379,7 @@ Return STRICT JSON:
 
 export async function fetchQBankHint(subjectLabel: string, chapterName: string, question: string): Promise<string> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are a friendly CBSE Class 10 tutor. Provide a short, elegant, indirect hint or clue for this question without revealing the actual core answer or formula values directly.
+  const prompt = `You are a friendly ${getStoredClass()} tutor. Provide a short, elegant, indirect hint or clue for this question without revealing the actual core answer or formula values directly.
   
   Subject: ${subjectLabel}
   Chapter: ${chapterName}
@@ -397,7 +405,7 @@ export async function evaluateQBankAnswer(
   userAnswer: string
 ): Promise<{ feedback: string; score: number; isCorrect: boolean }> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are an expert CBSE Class 10 evaluator grading a student's answer.
+  const prompt = `You are an expert ${getStoredClass()} evaluator grading a student's answer.
   
   Subject: ${subjectLabel}
   Chapter: ${chapterName}
@@ -481,7 +489,7 @@ export async function fetchQBankSimilarQuestion(
   originalQuestion: string
 ): Promise<any> {
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are a CBSE Class 10 expert teacher. Generate exactly ONE brand-new, similar practice question of type "${type}" checking the identical skill but using different numbers/values or contexts.
+  const prompt = `You are an expert ${getStoredClass()} teacher. Generate exactly ONE brand-new, similar practice question of type "${type}" checking the identical skill but using different numbers/values or contexts.
   
   Original Question: "${originalQuestion}"
   Subject: ${subjectLabel}
@@ -518,7 +526,7 @@ export async function fetchFormulasForChapter(subjectLabel: string, chapterName:
   if (cached) return JSON.parse(cached);
 
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are an expert CBSE Class 10 teacher. Generate a comprehensive "Formula Sheet" or "Key Principles List" for the given subject and chapter.
+  const prompt = `You are an expert ${getStoredClass()} teacher. Generate a comprehensive "Formula Sheet" or "Key Principles List" for the given subject and chapter.
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${langInstr}
@@ -574,7 +582,7 @@ export async function fetchStudyGuideForChapter(subjectLabel: string, chapterNam
   if (cached) return JSON.parse(cached);
 
   const langInstr = getLanguageInstruction(subjectLabel);
-  const prompt = `You are an expert CBSE Class 10 teacher. Generate a comprehensive "Study Guide" for the given subject and chapter.
+  const prompt = `You are an expert ${getStoredClass()} teacher. Generate a comprehensive "Study Guide" for the given subject and chapter.
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${langInstr}

@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { collection, addDoc, getDocs, deleteDoc, doc, query, where } from 'firebase/firestore';
-import { db, auth } from '../lib/firebase';
+import { db, auth, collection, addDoc, getDocs, deleteDoc, doc, query, where } from '../lib/firebase';
 import { loadItem, saveItem } from '../lib/utils';
 
 export interface RealPYQ {

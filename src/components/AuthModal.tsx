@@ -22,7 +22,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [classVal, setClassVal] = useState('CBSE Class 10');
+  const [classVal, setClassVal] = useState('');
   const [schoolVal, setSchoolVal] = useState('');
   const [selectedAvatar, setSelectedAvatar] = useState('fox');
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +40,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     try {
       if (isSignUp) {
         if (!name.trim()) throw new Error('Please enter your full name');
+        if (!classVal) throw new Error('Please select your Class / Syllabus');
         if (!email.trim()) throw new Error('Please enter your email address');
         if (password.length < 6) throw new Error('Password must be at least 6 characters');
 
@@ -161,8 +162,10 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                     <select
                       value={classVal}
                       onChange={(e) => setClassVal(e.target.value)}
+                      required
                       className="w-full pl-10 pr-4 py-3 bg-surface2 border border-border rounded-2xl text-sm focus:border-orange focus:outline-none transition-colors appearance-none"
                     >
+                      <option value="" disabled>Select Class *</option>
                       <option value="CBSE Class 10">CBSE Class 10</option>
                       <option value="CBSE Class 9">CBSE Class 9</option>
                       <option value="CBSE Class 8">CBSE Class 8</option>

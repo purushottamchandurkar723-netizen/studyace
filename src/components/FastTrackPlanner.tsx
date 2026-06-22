@@ -13,7 +13,7 @@ import {
   Sliders, ArrowUp, ChevronDown, ChevronUp, AlertTriangle, Eye
 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { getYouTubeRecommendation, getPreferredTeacher, setPreferredTeacher, POPULAR_TEACHERS } from '../lib/videoUtils';
 import { 
@@ -42,6 +42,9 @@ interface PlannerTask {
 }
 
 export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPlannerProps) {
+  const { selectedClass } = useAuth();
+  const currentSubjects = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
+
   // Preferred Teachers State
   const [preferredTeachers, setPreferredTeachersState] = useState<Record<string, string>>(() => ({
     maths: getPreferredTeacher('maths'),
@@ -64,10 +67,10 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
   
   // Track Active School Chapters (Max 2 per subject)
   const [activeChapters, setActiveChapters] = useState<Record<string, string[]>>(() => loadItem('vidypath_ft_active_chapters_val', {
-    maths: ["Polynomials"],
-    science: ["Chemical Reactions and Equations"],
-    sst: ["Power Sharing"],
-    english: ["A Letter to God"]
+    maths: currentSubjects['maths']?.chapters[0]?.name ? [currentSubjects['maths'].chapters[0].name] : ["Polynomials"],
+    science: currentSubjects['science']?.chapters[0]?.name ? [currentSubjects['science'].chapters[0].name] : ["Chemical Reactions and Equations"],
+    sst: currentSubjects['sst']?.chapters[0]?.name ? [currentSubjects['sst'].chapters[0].name] : ["Power Sharing"],
+    english: currentSubjects['english']?.chapters[0]?.name ? [currentSubjects['english'].chapters[0].name] : ["A Letter to God"]
   }));
 
   // Track completed chapters day references
@@ -86,7 +89,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
 
   // Subject translation standard filter
   const activeLang = loadItem<string>('vidypath_active_language', 'hindi');
-  const subjectsToUse = Object.entries(SUBJECTS).filter(([key]) => {
+  const subjectsToUse = Object.entries(currentSubjects).filter(([key]) => {
     const standard = ['maths', 'science', 'sst', 'english'];
     return standard.includes(key) || key === activeLang;
   });
@@ -133,10 +136,10 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
       setTime(60);
       setCurrentDay(1);
       setActiveChapters({
-        maths: ["Polynomials"],
-        science: ["Chemical Reactions and Equations"],
-        sst: ["Power Sharing"],
-        english: ["A Letter to God"]
+        maths: currentSubjects['maths']?.chapters[0]?.name ? [currentSubjects['maths'].chapters[0].name] : [],
+        science: currentSubjects['science']?.chapters[0]?.name ? [currentSubjects['science'].chapters[0].name] : [],
+        sst: currentSubjects['sst']?.chapters[0]?.name ? [currentSubjects['sst'].chapters[0].name] : [],
+        english: currentSubjects['english']?.chapters[0]?.name ? [currentSubjects['english'].chapters[0].name] : []
       });
       setCompletedChapters({});
       
@@ -152,6 +155,24 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
       triggerStateReload();
     }
   };
+
+  // Clean invalid chapters from active list when selectedClass changes
+  useEffect(() => {
+    let hasChanges = false;
+    const validatedChapters = { ...activeChapters };
+    Object.keys(validatedChapters).forEach(subjKey => {
+      const allowedNames = currentSubjects[subjKey]?.chapters.map(c => c.name) || [];
+      const valid = validatedChapters[subjKey].filter(ch => allowedNames.includes(ch));
+      if (valid.length !== validatedChapters[subjKey].length) {
+        hasChanges = true;
+        validatedChapters[subjKey] = valid.length > 0 ? valid : (currentSubjects[subjKey]?.chapters[0]?.name ? [currentSubjects[subjKey].chapters[0].name] : []);
+      }
+    });
+
+    if (hasChanges) {
+      setActiveChapters(validatedChapters);
+    }
+  }, [selectedClass, currentSubjects]);
 
   const handleUpdateNotesOptional = (subjectKey: string, chapterName: string, notesChecked: boolean) => {
     const k = `${subjectKey}__${chapterName}`;
@@ -347,7 +368,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
 
   const handleTaskRedirect = (t: PlannerTask) => {
     let chapterIndex: number | null = null;
-    const sub = SUBJECTS[t.subjectKey];
+    const sub = currentSubjects[t.subjectKey];
     if (sub && t.chapter) {
       chapterIndex = sub.chapters.findIndex(c => c.name === t.chapter);
       if (chapterIndex === -1) chapterIndex = null;
@@ -469,7 +490,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
 
     // 3. Reset existing mistakes to unresolved or insert a new review mistake
     const mistakes = loadItem<any[]>('vidypath_mistakes_v1', []);
-    const sub = SUBJECTS[subjectKey];
+    const sub = currentSubjects[subjectKey];
     const subjectLabel = sub ? sub.label : '';
     
     // Find mistakes for this chapter
@@ -562,9 +583,9 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
               <Flame className="w-3 h-3 text-orange animate-pulse" /> Fast-Track Mode Active
             </div>
             <div className="space-y-1.5">
-              <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-ink">Chapter Mastery Planner</h2>
+              <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-ink">Chapter Mastery Path Planner</h2>
               <p className="text-xs text-ink2 max-w-xl leading-relaxed">
-                Empowering class 10 preparation through precision study cycles (70% active modules, 30% advance future topics). Keep pace with daily criteria to secure high-performance Mastery.
+                Empowering {selectedClass.toLowerCase()} preparation through precision study cycles (70% active modules, 30% advance future topics). Keep pace with daily criteria to secure high-performance Mastery.
               </p>
             </div>
           </div>
@@ -713,7 +734,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
 
                 {/* Chapter List inside active tab */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[190px] overflow-y-auto pr-1">
-                  {SUBJECTS[activeSubjectTab]?.chapters.map((ch, idx) => {
+                  {currentSubjects[activeSubjectTab]?.chapters.map((ch, idx) => {
                     const isActive = activeChapters[activeSubjectTab]?.includes(ch.name);
                     const isCompleted = completedChapters[ch.name];
                     const entry = calculateChapterMastery(activeSubjectTab, ch.name);
@@ -1170,7 +1191,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
                         {mastery.quiz_accuracy < 80 ? (
                           <button
                             onClick={() => {
-                              const chIdx = SUBJECTS[item.subKey]?.chapters.findIndex(c => c.name === item.chapter) ?? -1;
+                              const chIdx = currentSubjects[item.subKey]?.chapters.findIndex(c => c.name === item.chapter) ?? -1;
                               navigateTo('quiz', item.subKey, chIdx === -1 ? null : chIdx);
                             }}
                             className="bg-orange text-white text-[9px] font-black uppercase px-2.5 py-1.5 rounded-lg hover:scale-105 active:scale-95 transition-all shadow-3xs cursor-pointer"

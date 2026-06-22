@@ -6,8 +6,10 @@
 import React, { useEffect, useState } from 'react';
 import { Screen } from '../App';
 import { useAuth } from '../context/AuthContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { 
+  db, 
+  handleFirestoreError, 
+  OperationType,
   collection, 
   doc, 
   setDoc, 
@@ -17,7 +19,7 @@ import {
   limit, 
   serverTimestamp, 
   onSnapshot 
-} from 'firebase/firestore';
+} from '../lib/firebase';
 import { loadItem, saveItem, cn } from '../lib/utils';
 import { ProgressRecord } from '../types';
 import { 

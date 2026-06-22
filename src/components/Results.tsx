@@ -5,11 +5,12 @@
 
 import React from 'react';
 import { Screen } from '../App';
-import { SUBJECTS } from '../constants';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { motion } from 'motion/react';
 import { Trophy, ArrowLeft, RefreshCw, BarChart2, CheckCircle, XCircle } from 'lucide-react';
 import { cn } from '../lib/utils';
 import Markdown from 'react-markdown';
+import { useAuth } from '../context/AuthContext';
 
 interface ResultsProps {
   results: {
@@ -24,6 +25,8 @@ interface ResultsProps {
 }
 
 export default function Results({ results, navigateTo }: ResultsProps) {
+  const { selectedClass } = useAuth();
+  const currentSubjects = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
   const pct = Math.round((results.score / results.total) * 100);
   
   let emoji = '🎉';
@@ -118,7 +121,7 @@ export default function Results({ results, navigateTo }: ResultsProps) {
       <div className="fixed bottom-0 left-0 w-full p-6 bg-surface/80 backdrop-blur-md border-t border-border z-40">
         <div className="max-w-[660px] mx-auto flex flex-wrap gap-3">
           <button 
-            onClick={() => navigateTo('quiz', results.subjectKey, SUBJECTS[results.subjectKey].chapters.findIndex(c => c.name === results.chapterName), results.topic)}
+            onClick={() => navigateTo('quiz', results.subjectKey, currentSubjects[results.subjectKey]?.chapters.findIndex(c => c.name === results.chapterName) ?? 0, results.topic)}
             className="flex-1 min-w-[140px] bg-orange text-white px-6 py-3.5 rounded-2xl font-bold text-sm shadow-md flex items-center justify-center gap-2"
           >
             <RefreshCw className="w-4 h-4" />
