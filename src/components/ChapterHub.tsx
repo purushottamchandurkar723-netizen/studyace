@@ -1360,29 +1360,27 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
     }
     setIsSearchingVideos(true);
     try {
-      const prompt = `You are an expert CBSE ${selectedClass} education AI curator. We are looking for high quality YouTube learning videos about "${videoSearchTerm}" for the subject "${sub.label}" (chapter: "${selectedCh}").
-Return a JSON array of exactly 3 educational video objects with these keys:
-- "id": A valid or highly matching real YouTube video ID (e.g. from Physics Wallah, Dear Sir, or standard CBSE lectures. E.g. "gaX_uY9oV7E", "b2-v_N21L5c", "Z_EIsP4P06Q", or other real learning stream IDs).
-- "title": Beautiful, high-density educational video title.
-- "channel": Verified channel name (e.g. Dear Sir, Physics Wallah, Digraj Singh Rajput, Class 10 Prashant Kirad, etc.)
-- "duration": Approx duration (e.g., "45m", "1h 12m")
-- "views": Elegant short view-count (e.g., "1.2M views", "450K views")
-- "type": One of: "one_shot", "pyqs", "revision"
-- "timestamps": An array of 3 milestone timestamps inside the video (each having "label" e.g. 'Intro' or 'Specific Trick', "time" in integer seconds e.g. 1500, and "stampStr" e.g. '25:00').
-
-Respond ONLY with the raw JSON array of objects without markdown headers except raw code block.`;
+      const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(videoSearchTerm + ' ' + sub.label + ' ' + selectedClass)}`);
       
-      const res = await getAIResponse(prompt);
-      const cleaned = res.replace(/```json/g, '').replace(/```/g, '').trim();
-      const list = JSON.parse(cleaned);
+      if (!response.ok) {
+        if (response.status === 503) {
+           showToast("⚠️ YOUTUBE_API_KEY is not configured in .env. Showing fallback videos.");
+        } else {
+           showToast("⚠️ YouTube API error (Quota/Blocked). Showing fallback videos.");
+        }
+        throw new Error("YouTube fetch failed, using fallback.");
+      }
+
+      const list = await response.json();
+      
       if (Array.isArray(list) && list.length > 0) {
         setSearchVideoResults(list);
-        showToast(`🔍 Curated ${list.length} premium lectures for "${videoSearchTerm}"`);
+        showToast(`🔍 Found ${list.length} lectures for "${videoSearchTerm}"`);
       } else {
-        throw new Error("Invalid response format");
+        throw new Error("No videos found");
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      console.warn("Video search:", e.message);
       // Fallback
       setSearchVideoResults([
         {
@@ -1535,6 +1533,8 @@ Difficulty: ${difficulty}
 ${langInstr}
 ${seedInstr}
 ${topicInstr}
+
+CRITICAL INSTRUCTION: ALL questions generated MUST be strictly restricted to the specified chapter: "${selectedCh}". For example, if the chapter is "Arithmetic Progression", DO NOT include any questions related to "Geometric Progression" or any other chapters.
 
 ---
 

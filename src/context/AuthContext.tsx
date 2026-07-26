@@ -15,6 +15,7 @@ import {
   updateProfile
 } from '../lib/firebase';
 import type { User } from '../lib/firebase';
+import { pushGuestToCloud, pullCloudSync } from '../services/cloudSync';
 
 export interface StudentProfile {
   name: string;
@@ -111,9 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (u) {
         // Automatically sync all learning progress keys from Cloud back to localStorage
-        import('../services/cloudSync')
-          .then(({ pullCloudSync }) => pullCloudSync(u.uid))
-          .catch(err => console.error('[CloudSync] Auth state pull failed:', err));
+        pullCloudSync(u.uid).catch((err: any) => console.error('[CloudSync] Auth state pull failed:', err));
 
         const userRef = doc(db, 'users', u.uid);
         
@@ -190,7 +189,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const credential = await signInWithPopup(auth, provider);
       if (credential.user) {
-        const { pushGuestToCloud, pullCloudSync } = await import('../services/cloudSync');
         await pushGuestToCloud(credential.user.uid);
         await pullCloudSync(credential.user.uid);
         window.location.reload();
@@ -207,7 +205,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithEmail = async (email: string, password: string) => {
     const credential = await signInWithEmailAndPassword(auth, email, password);
     if (credential.user) {
-      const { pushGuestToCloud, pullCloudSync } = await import('../services/cloudSync');
       await pushGuestToCloud(credential.user.uid);
       await pullCloudSync(credential.user.uid);
       window.location.reload();
@@ -255,7 +252,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     // Migrate student workspace progress from legacy guest space
-    const { pushGuestToCloud } = await import('../services/cloudSync');
     await pushGuestToCloud(u.uid);
     window.location.reload();
   };

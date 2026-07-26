@@ -83,13 +83,13 @@ export default function SamplePapers({ navigateTo, showToast }: SamplePapersProp
 
                 <div className="flex flex-col gap-2">
                    <button 
-                    onClick={() => showToast('Starting paper simulation...')}
+                    onClick={() => navigateTo('board-test')}
                     className="p-3 rounded-2xl bg-orange text-white shadow-lg shadow-orange/20 hover:scale-110 active:scale-95 transition-all"
                    >
                      <Play className="w-4 h-4 fill-current" />
                    </button>
                    <button 
-                    onClick={() => showToast('Downloading PDF...')}
+                    onClick={() => window.open('https://cbseacademic.nic.in/SQP_CLASSX_2024-25.html', '_blank')}
                     className="p-3 rounded-2xl bg-surface2 border border-border text-ink3 hover:text-ink hover:border-orange transition-all"
                    >
                      <Download className="w-4 h-4" />

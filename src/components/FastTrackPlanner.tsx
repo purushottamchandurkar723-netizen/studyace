@@ -35,7 +35,7 @@ interface PlannerTask {
   subjectKey: string;
   chapter: string;
   topic: string;
-  type: 'revision' | 'mistake' | 'progress' | 'future';
+  type: 'live' | 'backlog' | 'weak_practice' | 'revision' | 'mistake' | 'progress' | 'future';
   durationMins: number;
   priorityLabel: 'Urgent (Overdue)' | 'High' | 'Normal' | 'Secondary';
   actionLabel: string;
@@ -190,8 +190,50 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
   };
 
   // 1. GENERATE DAILY PLANNER TASKS & BUDGET PACKING
-  const getTodaysScheduleWithBudget = (): { active: PlannerTask[]; packedMins: number; standby: PlannerTask[] } => {
+  const getTodaysScheduleWithBudget = (): { active: PlannerTask[]; packedMins: number; standby: PlannerTask[]; pacingInfo?: string } => {
     const queue: PlannerTask[] = [];
+
+    // --- PRIORITY 0: LIVE ONLINE CLASSES ---
+    subjectsToUse.forEach(([subKey, sub]) => {
+      // Simulate live class logic - only show 1 or 2 live classes per day based on current day
+      if ((currentDay + subKey.length) % 3 === 0) {
+        queue.push({
+          id: `live-${subKey}`,
+          subject: sub.label,
+          subjectKey: subKey,
+          chapter: sub.chapters[0]?.name || "Introduction",
+          topic: `Join LIVE Interactive Session`,
+          type: 'live',
+          durationMins: 45,
+          priorityLabel: 'Urgent (Overdue)',
+          actionLabel: 'Join Live Class Now'
+        });
+      }
+    });
+
+    const targetDateStr = loadItem('vidypath_syllabus_target_v1', '2026-11-30');
+    const targetDate = new Date(targetDateStr);
+    targetDate.setHours(0,0,0,0);
+    const today = new Date();
+    today.setHours(0,0,0,0);
+    const daysLeft = Math.max(1, Math.ceil((targetDate.getTime() - today.getTime()) / (1000 * 3600 * 24)));
+
+    let pendingChapters = 0;
+    subjectsToUse.forEach(([k, s]) => {
+      s.chapters.forEach(c => {
+        if (!completedChapters[c.name]) pendingChapters++;
+      });
+    });
+
+    const requiredMins = pendingChapters * 120;
+    const availableMins = time * daysLeft;
+    const reqChaptersPerDay = pendingChapters / daysLeft;
+    const isFallingBehind = requiredMins > availableMins;
+
+    let pacingInfo = `Pacing: ${pendingChapters} chapters left for ${daysLeft} days (~${reqChaptersPerDay.toFixed(1)} ch/day).`;
+    if (isFallingBehind) {
+      pacingInfo += " You are falling behind target pace! Prioritizing new chapters.";
+    }
 
     // --- PRIORITY 1: DUE SPACED REVISIONS ---
     Object.entries(completedChapters).forEach(([chapterName, completionDay]) => {
@@ -272,14 +314,26 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
               subjectKey: subKey,
               chapter: chName,
               topic: 'Watch topic-wise interactive lecture videos',
-              type: 'progress',
+              type: isFallingBehind ? 'backlog' : 'progress',
               durationMins: 20,
-              priorityLabel: 'Normal',
-              actionLabel: 'Complete video lecture'
+              priorityLabel: isFallingBehind ? 'Urgent (Overdue)' : 'Normal',
+              actionLabel: isFallingBehind ? 'Clear Pending Backlog Lecture' : 'Complete video lecture'
             });
           }
 
-          if (mastery.state.qbank_accuracy < 80) {
+          if (mastery.state.qbank_accuracy < 50 && mastery.state.lecture_completed) {
+            queue.push({
+              id: `weak-${subKey}-${chName}`,
+              subject: sub.label,
+              subjectKey: subKey,
+              chapter: chName,
+              topic: `Targeted practice for weak concepts (Accuracy: ${mastery.state.qbank_accuracy}%)`,
+              type: 'weak_practice',
+              durationMins: 25,
+              priorityLabel: 'High',
+              actionLabel: 'Strengthen Weak Concepts'
+            });
+          } else if (mastery.state.qbank_accuracy < 80) {
             queue.push({
               id: `qbank-${subKey}-${chName}`,
               subject: sub.label,
@@ -288,7 +342,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
               topic: `Practice CBSE Subject Questions (Current Accuracy: ${mastery.state.qbank_accuracy}%)`,
               type: 'progress',
               durationMins: 15,
-              priorityLabel: 'Normal',
+              priorityLabel: isFallingBehind ? 'High' : 'Normal',
               actionLabel: 'Achieve >= 80% Question Bank precision'
             });
           }
@@ -316,7 +370,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
               topic: `Take board assessment mockup (Highest: ${mastery.quiz_accuracy}%)`,
               type: 'progress',
               durationMins: 15,
-              priorityLabel: 'Normal',
+              priorityLabel: isFallingBehind ? 'High' : 'Normal',
               actionLabel: 'Achieve >= 80% Quiz Accuracy'
             });
           }
@@ -337,11 +391,19 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
           topic: 'Get a head start on foundational textbook reading',
           type: 'future',
           durationMins: 20,
-          priorityLabel: 'Secondary',
+          priorityLabel: isFallingBehind ? 'Urgent (Overdue)' : 'Secondary',
           actionLabel: 'Assign and start chapter'
         });
       }
     });
+
+    // Sort queue if falling behind so that progress and future tasks get pushed up
+    if (isFallingBehind) {
+      queue.sort((a, b) => {
+        const pMap: Record<string, number> = { 'Urgent (Overdue)': 0, 'High': 1, 'Normal': 2, 'Secondary': 3 };
+        return pMap[a.priorityLabel] - pMap[b.priorityLabel];
+      });
+    }
 
     // PACKING ALGORITHM BINDING STUDY TIME
     const activePack: PlannerTask[] = [];
@@ -349,7 +411,10 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
     let allocated = 0;
 
     queue.forEach(item => {
-      if (allocated + item.durationMins <= time) {
+      // If falling behind, we might force certain High priority items even if it slightly exceeds budget
+      const forceInclude = isFallingBehind && (item.priorityLabel === 'High' || item.priorityLabel === 'Urgent (Overdue)') && allocated < time + 30;
+      
+      if (allocated + item.durationMins <= time || forceInclude) {
         activePack.push(item);
         allocated += item.durationMins;
       } else {
@@ -360,11 +425,12 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
     return {
       active: activePack,
       packedMins: allocated,
-      standby: standbyQueue
+      standby: standbyQueue,
+      pacingInfo
     };
   };
 
-  const { active: todaysTasks, packedMins: timeUsed, standby: standbyList } = getTodaysScheduleWithBudget();
+  const { active: todaysTasks, packedMins: timeUsed, standby: standbyList, pacingInfo } = getTodaysScheduleWithBudget();
 
   const handleTaskRedirect = (t: PlannerTask) => {
     let chapterIndex: number | null = null;
@@ -378,6 +444,18 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
     const lowercaseAction = (t.actionLabel || '').toLowerCase();
     const idValue = (t.id || '').toLowerCase();
 
+    if (t.type === 'live' || idValue.startsWith('live-')) {
+      // Simulate launching a live video link or going to a dedicated live screen.
+      // Currently, redirect to standard video tab.
+      if (t.subjectKey && chapterIndex !== null) {
+        navigateTo('study-desk', t.subjectKey, chapterIndex, null, 'video');
+      } else {
+        navigateTo('study-desk');
+      }
+      showToast(`🔴 Joining interactive live classroom...`);
+      return;
+    }
+    
     if (t.type === 'mistake' || idValue.includes('mistake')) {
       navigateTo('mistake-book');
       showToast(`🧙‍♂️ Redirected you to Mistake Book to resolve errors!`);
@@ -396,8 +474,11 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
 
     let targetTab: string = 'ainotes';
     let explanation = 'Revision Notes';
-
-    if (idValue.startsWith('lecture-') || lowercaseTopic.includes('lecture') || lowercaseAction.includes('lecture') || lowercaseAction.includes('video')) {
+    
+    if (t.type === 'weak_practice' || idValue.startsWith('weak-')) {
+      targetTab = 'questions';
+      explanation = 'Targeted Weak Concept Practice';
+    } else if (idValue.startsWith('lecture-') || lowercaseTopic.includes('lecture') || lowercaseAction.includes('lecture') || lowercaseAction.includes('video')) {
       targetTab = 'video';
       explanation = 'Video Lectures & tutorials';
     } else if (idValue.startsWith('qbank-') || lowercaseTopic.includes('question bank') || lowercaseTopic.includes('solve') || lowercaseTopic.includes('practice')) {
@@ -791,14 +872,34 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
           
           {/* Active Agenda List based on available hour budget */}
           <div className="bg-surface border border-border rounded-2xl p-6 shadow-3xs space-y-5">
-            <div className="flex items-center justify-between border-b border-border pb-3.5">
-              <div className="space-y-0.5">
-                <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-orange">⏰ FOCUS TIMEFRAMES</span>
-                <h4 className="font-bold text-base leading-tight text-ink">Active Plan ({timeUsed} / {time} Mins)</h4>
+            <div className="flex flex-col gap-3 border-b border-border pb-3.5">
+              <div className="flex items-center justify-between">
+                <div className="space-y-0.5">
+                  <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-orange">⏰ FOCUS TIMEFRAMES</span>
+                  <h4 className="font-bold text-base leading-tight text-ink">Active Plan ({timeUsed} / {time} Mins)</h4>
+                </div>
+                <span className="text-[9px] font-black text-orange bg-orange-lt px-2 py-0.5 rounded border border-orange/10">
+                  Priority Balanced
+                </span>
               </div>
-              <span className="text-[9px] font-black text-orange bg-orange-lt px-2 py-0.5 rounded border border-orange/10">
-                Priority Balanced
-              </span>
+              
+              {pacingInfo && (
+                <div className={cn(
+                  "border rounded-lg p-3 flex items-start gap-2.5",
+                  pacingInfo.includes('falling behind') 
+                    ? "bg-rose-50/30 border-rose-200 text-rose-800" 
+                    : "bg-blue-50/30 border-blue-100 text-blue-800"
+                )}>
+                  <Brain className={cn(
+                    "w-4 h-4 mt-0.5 flex-shrink-0",
+                    pacingInfo.includes('falling behind') ? "text-rose-500" : "text-blue-500"
+                  )} />
+                  <p className="text-[11px] font-medium leading-relaxed tracking-tight">
+                    <span className="font-bold uppercase tracking-wider text-[9px] mr-1.5 opacity-80">AI Adjuster:</span> 
+                    {pacingInfo}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3">

@@ -58,7 +58,7 @@ export default function VersionCheck() {
             </div>
           </div>
 
-          <button className="w-full py-4 bg-orange hover:bg-orange/95 text-white rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg shadow-orange/20 active:scale-95 transition-all flex items-center justify-center gap-2">
+          <button onClick={() => window.location.reload()} className="w-full py-4 bg-orange hover:bg-orange/95 text-white rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg shadow-orange/20 active:scale-95 transition-all flex items-center justify-center gap-2">
             <Download className="w-4 h-4" />
             Update Now
           </button>
@@ -89,7 +89,7 @@ export default function VersionCheck() {
             </p>
             <button 
               onClick={() => {
-                alert("Redirect to app store/web download...");
+                window.location.reload();
                 setHasDismissedSoftUpdate(true);
               }}
               className="text-[10px] font-black uppercase tracking-widest text-emerald-600 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 rounded-lg transition-colors"

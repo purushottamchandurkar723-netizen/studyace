@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { loadItem } from '../lib/utils';
+
 function getStoredClass(): string {
   try {
     return localStorage.getItem('vidypath_selected_class') || 'CBSE Class 10';
@@ -10,6 +12,15 @@ function getStoredClass(): string {
     return 'CBSE Class 10';
   }
 }
+
+function getSyllabusTargetDate(): string {
+  try {
+    return loadItem('vidypath_syllabus_target_v1', '2026-11-30');
+  } catch (e) {
+    return '2026-11-30';
+  }
+}
+
 
 export async function getAIResponse(prompt: string, image?: string): Promise<string> {
   const finalPrompt = `${prompt}
@@ -49,6 +60,8 @@ Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${langInstr}
 
+CRITICAL INSTRUCTION: ALL flashcards generated MUST be strictly restricted to the specified chapter: "${chapterName}". For example, if the chapter is "Arithmetic Progression", DO NOT include any concepts related to "Geometric Progression" or any other chapters.
+
 Requirements:
 1. Front: A concise question, term, or concept.
 2. Back: A clear, accurate, and high-yield explanation or definition.
@@ -86,6 +99,8 @@ Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${topicStr}
 ${langInstr}
+
+CRITICAL INSTRUCTION: ALL questions generated MUST be strictly restricted to the specified chapter: "${chapterName}". For example, if the chapter is "Arithmetic Progression", DO NOT include any questions related to "Geometric Progression" or any other chapters.
 
 Return ONLY a valid JSON array with no extra text:
 [{"question":"...","options":["A","B","C","D"],"answer":"exact correct option text"}]`;
@@ -133,6 +148,8 @@ Rules:
 - Focus ONLY on important diagrams/graphs/maps from this chapter.
 - Questions must be clear and exam-oriented.
 ${langInstr}
+
+CRITICAL INSTRUCTION: ALL diagram questions generated MUST be strictly restricted to the specified chapter: "${chapterName}". DO NOT include diagrams from any other chapters.
 
 Include 5 specific types:
 1. Draw-based (Instruction on what to draw)
@@ -189,14 +206,16 @@ async function getAIResponseWithImage(prompt: string, base64Image: string): Prom
 }
 
 export async function adjustStudyPlan(currentPlan: any, userRequest: string, subjectsList: string[]): Promise<any> {
+  const targetDate = getSyllabusTargetDate();
   const prompt = `You are a smart Personal Study Assistant. You have full access to modify the student's study plan.
 Current Plan: ${JSON.stringify(currentPlan)}
 Available Subjects: ${subjectsList.join(', ')}
+Syllabus Completion Target Date: ${targetDate}
 User's Request: "${userRequest}"
 
 Goal: 
 1. Modify the current study plan according to the user's demand.
-2. If the user wants to reschedule (e.g., "I'm busy today", "Move Maths to tomorrow"), intelligently shift tasks between 'today_plan' and 'roadmap' without increasing the long-term workload too much.
+2. If the user wants to reschedule (e.g., "I'm busy today", "Move Maths to tomorrow"), intelligently shift tasks between 'today_plan' and 'roadmap' without increasing the long-term workload too much. Ensure all chapters are planned to be completed on or before the Syllabus Completion Target Date.
 3. If they want to add/remove focus, update the subjects in the plan using the available subjects.
 4. Ensure the modified plan still follows the student's proficiency level constraints.
 5. Return the FULL updated plan in the same JSON structure.
@@ -216,13 +235,15 @@ Return STRICT JSON:
 }
 
 export async function fetchAdaptiveStudyPlan(timeMinutes: number, level: string, subjectsList: string[]): Promise<any> {
+  const targetDate = getSyllabusTargetDate();
   const prompt = `Generate a smart adaptive study plan for a ${getStoredClass()} student.
 Available Daily Time: ${timeMinutes} minutes
 Performance Level: ${level}
 Focus Subjects: ${subjectsList.join(', ')}
+Syllabus Completion Target Date: ${targetDate}
 
 Requirements:
-1. Merge roadmap and daily planner into ONE system.
+1. Merge roadmap and daily planner into ONE system. Ensure the entire syllabus roadmap is completed on or before the Syllabus Completion Target Date.
 2. Break chapters into 5–7 small topics per chapter.
 3. Plan learning topic-wise across multiple days.
 4. If level is 'weak': Focus on 1-2 subjects, more revision, and mistake tracking.
@@ -272,15 +293,17 @@ Return STRICT JSON:
 }
 
 export async function fetchSmartStudyPlan(subjectLabel: string, chapterName: string, level: string, timeMinutes: number): Promise<any> {
+  const targetDate = getSyllabusTargetDate();
   const langInstr = getLanguageInstruction(subjectLabel);
   const prompt = `Generate a smart daily study plan for a ${getStoredClass()} student.
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 Student Level: ${level}
 Available Time: ${timeMinutes} minutes
+Syllabus Completion Target Date: ${targetDate}
 
 Goal:
-- Do NOT assign full chapter in one day.
+- Do NOT assign full chapter in one day. Ensure the pace is sufficient to finish all planned syllabus chapters before the Syllabus Completion Target Date.
 - Break chapter into 2-3 small concepts only.
 - Give only what can be completed today comfortably.
 ${langInstr}
@@ -495,6 +518,8 @@ export async function fetchQBankSimilarQuestion(
   Subject: ${subjectLabel}
   Chapter: ${chapterName}
   ${langInstr}
+
+  CRITICAL INSTRUCTION: The generated question MUST be strictly restricted to the specified chapter: "${chapterName}".
   
   Return a STRICT JSON object only. No intro or outro text.
   Expected JSON schemes:
@@ -530,6 +555,8 @@ export async function fetchFormulasForChapter(subjectLabel: string, chapterName:
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${langInstr}
+
+CRITICAL INSTRUCTION: ALL formulas/principles generated MUST be strictly restricted to the specified chapter: "${chapterName}". DO NOT include formulas from any other chapters.
 
 Requirements:
 1. Identify 5-8 central mathematical formulas, chemical equations, scientific laws, biological structures, or core principles for this chapter.
@@ -586,6 +613,8 @@ export async function fetchStudyGuideForChapter(subjectLabel: string, chapterNam
 Subject: ${subjectLabel}
 Chapter: ${chapterName}
 ${langInstr}
+
+CRITICAL INSTRUCTION: ALL study guide content generated MUST be strictly restricted to the specified chapter: "${chapterName}". DO NOT include concepts from any other chapters.
 
 Requirements:
 1. Provide a detailed overview of the chapter with bold headings.

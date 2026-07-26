@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { Screen } from '../App';
 import { SUBJECTS } from '../constants';
 import { loadItem, saveItem } from '../lib/utils';
-import { ArrowLeft, Save, Calendar, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Save, Calendar, AlertTriangle, CheckCircle2, Target } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface DateSheetProps {
@@ -17,10 +17,12 @@ interface DateSheetProps {
 
 export default function DateSheet({ navigateTo, showToast }: DateSheetProps) {
   const [dates, setDates] = useState<Record<string, string>>(() => loadItem('vidypath_datesheet_v1', {}));
+  const [syllabusTarget, setSyllabusTarget] = useState<string>(() => loadItem('vidypath_syllabus_target_v1', '2026-11-30'));
   const [isSaved, setIsSaved] = useState(false);
 
   const handleSave = () => {
     saveItem('vidypath_datesheet_v1', dates);
+    saveItem('vidypath_syllabus_target_v1', syllabusTarget);
     setIsSaved(true);
     showToast('Date sheet saved successfully!');
     setTimeout(() => setIsSaved(false), 3000);
@@ -53,6 +55,26 @@ export default function DateSheet({ navigateTo, showToast }: DateSheetProps) {
       <div className="space-y-2 mb-10">
         <h2 className="text-3xl font-display tracking-tight">Exam Date Sheet</h2>
         <p className="text-sm text-ink2">Track your board exam schedule. The Path Planner will auto-adjust based on these dates.</p>
+      </div>
+
+      <div className="bg-surface p-5 rounded-[28px] border border-border flex flex-col sm:flex-row sm:items-center gap-4 transition-all shadow-sm mb-6">
+        <div className="flex items-center gap-4 flex-1">
+          <div className="w-12 h-12 rounded-2xl bg-orange/10 border border-orange/20 flex items-center justify-center text-orange shadow-inner">
+            <Target className="w-6 h-6" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h4 className="font-bold text-sm text-ink truncate">Target Syllabus Completion Date</h4>
+            <div className="text-[10px] font-black uppercase text-ink3 tracking-widest mt-0.5">
+              Goal to finish all chapters
+            </div>
+          </div>
+        </div>
+        <input 
+          type="date"
+          value={syllabusTarget}
+          onChange={(e) => setSyllabusTarget(e.target.value)}
+          className="p-3 bg-surface2 border-1.5 border-border rounded-xl text-xs font-bold text-ink outline-none focus:border-orange transition-all h-11"
+        />
       </div>
 
       <div className="space-y-4">

@@ -444,7 +444,7 @@ Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
                 </div>
                 
                 <div className="flex gap-2">
-                  <button className="p-2 bg-surface2 rounded-xl border border-border text-ink3 hover:text-orange transition-colors">
+                  <button onClick={() => navigateTo('profile')} className="p-2 bg-surface2 rounded-xl border border-border text-ink3 hover:text-orange transition-colors">
                     <Settings className="w-4 h-4" />
                   </button>
                 </div>

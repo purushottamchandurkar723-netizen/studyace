@@ -1,3 +1,4 @@
+import Markdown from "react-markdown";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -766,7 +767,7 @@ export default function RevisionCenter({ navigateTo, showToast }: RevisionCenter
                           </div>
                           <ul className="list-disc pl-5 text-xs text-ink2 space-y-2">
                             {studyGuide.syllabiTips.map((tip: string, idx: number) => (
-                              <li key={idx} dangerouslySetInnerHTML={{ __html: tip.replace(/\*\*+/g, "<strong>").replace(/\*\*/g, "</strong>") }} />
+                              <li key={idx}><Markdown>{tip}</Markdown></li>
                             ))}
                           </ul>
                         </div>

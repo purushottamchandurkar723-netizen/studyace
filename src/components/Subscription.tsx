@@ -4,9 +4,10 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 
 export default function Subscription({ navigateTo, showToast }: { navigateTo: (s: any) => void; showToast: (msg: string) => void }) {
-  const { profile } = useAuth();
+  const { profile, updateProfileCustom, setAuthModalOpen } = useAuth();
   const { settings } = useSettings();
   const [selectedBilling, setSelectedBilling] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
+  const [isUpgrading, setIsUpgrading] = useState(false);
 
   const currentPlan = profile?.role === 'owner' ? 'owner access' : (profile?.plan || 'free');
   const isPremium = profile?.plan === 'premium' || profile?.role === 'owner';
@@ -17,9 +18,22 @@ export default function Subscription({ navigateTo, showToast }: { navigateTo: (s
     { id: 'annual', label: 'Annual', badge: 'Save 40%' }
   ];
 
-  const handleUpgrade = () => {
-    // Payment integration to be added future
-    showToast('Payment Gateway Integration Pending.');
+  const handleUpgrade = async () => {
+    if (!profile) {
+      setAuthModalOpen(true);
+      return;
+    }
+    
+    setIsUpgrading(true);
+    try {
+      await updateProfileCustom({ plan: 'premium' });
+      showToast('🎉 Successfully upgraded to Premium!');
+      setTimeout(() => navigateTo('home'), 1500);
+    } catch (e: any) {
+      showToast(e.message || 'Failed to upgrade. Please try again.');
+    } finally {
+      setIsUpgrading(false);
+    }
   };
 
   return (

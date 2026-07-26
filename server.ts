@@ -1,18 +1,33 @@
 import path from "path";
-import { fileURLToPath } from "url";
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 
 dotenv.config();
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
+
+  // Trust proxy for express-rate-limit behind reverse proxy
+  app.set("trust proxy", 1);
+
+  // Security Middlewares
+  app.use(helmet({
+    contentSecurityPolicy: false, // Disabled for local Vite dev / SPA execution
+    crossOriginEmbedderPolicy: false,
+  }));
+
+  const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 100, // limit each IP to 100 requests per windowMs
+    message: "Too many requests from this IP, please try again after 15 minutes."
+  });
+
+  app.use("/api/", apiLimiter);
 
   app.use(express.json({ limit: "15mb" }));
 
@@ -37,8 +52,9 @@ async function startServer() {
     maxRetries = 3
   ) {
     const modelsToTry = [params.model];
-    if (params.model === "gemini-3.5-flash") {
+    if (params.model === "gemini-3.1-flash-lite") {
       modelsToTry.push("gemini-flash-latest");
+      modelsToTry.push("gemini-3.5-flash");
     }
 
     let lastError: any = null;
@@ -525,7 +541,9 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
   // API Routes
   app.post("/api/chat", async (req, res) => {
     const { prompt, image } = req.body;
-    if (!prompt) return res.status(400).json({ error: "Prompt is required" });
+    if (!prompt || typeof prompt !== "string") return res.status(400).json({ error: "Valid prompt string is required" });
+    if (prompt.length > 50000) return res.status(400).json({ error: "Prompt exceeds maximum allowed length" });
+    if (image && typeof image !== "string") return res.status(400).json({ error: "Image must be a base64 string" });
 
     console.log('--- AI Request Start ---');
     const errors: string[] = [];
@@ -564,7 +582,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         parts.push({ text: prompt });
 
         const response = await generateContentWithRetry(ai, {
-          model: "gemini-3.5-flash",
+          model: "gemini-3.1-flash-lite",
           contents: { parts },
         });
 
@@ -685,7 +703,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     try {
       const ai = getGeminiClient();
       const response = await generateContentWithRetry(ai, {
-        model: "gemini-3.5-flash",
+        model: "gemini-3.1-flash-lite",
         contents: `Get the latest 3 important CBSE Class 10 Board Exam (Academic Year 2026-27) official news from cbse.gov.in or reliable news sites. Be specific about the current date: ${new Date().toDateString()}. Only return news relevant to students for the 2026-27 cycle.`,
         config: {
           tools: [{ googleSearch: {} }],
@@ -741,13 +759,57 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     }
   });
 
+  app.get("/api/youtube/search", async (req, res) => {
+    const query = typeof req.query.q === "string" ? req.query.q : (Array.isArray(req.query.q) ? String(req.query.q[0]) : "");
+    const maxResults = req.query.maxResults || 3;
+    const apiKey = process.env.YOUTUBE_API_KEY;
+
+    if (!apiKey) {
+      return res.status(503).json({ error: "YOUTUBE_API_KEY is not configured. Please add it in settings." });
+    }
+
+    if (!query) {
+      return res.status(400).json({ error: "Missing query parameter 'q'" });
+    }
+
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=${maxResults}&key=${apiKey}`;
+      const response = await fetch(url);
+      const data = await response.json();
+
+      if (!response.ok) {
+        console.error("YouTube API error:", data);
+        return res.status(response.status).json({ error: data.error?.message || "YouTube API error" });
+      }
+
+      const videos = data.items.map((item: any) => {
+        // Decode HTML entities in title
+        const title = item.snippet.title.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+        return {
+          id: item.id.videoId,
+          title: title,
+          channel: item.snippet.channelTitle,
+          duration: "Lecture",
+          views: "YouTube API",
+          type: "lecture",
+          timestamps: []
+        };
+      });
+
+      res.json(videos);
+    } catch (error: any) {
+      console.error("YouTube search proxy error:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
   app.post("/api/check-answer-image", async (req, res) => {
     const { question, standardAnswer, draftText, image } = req.body;
     
-    if (!question) {
-      return res.status(400).json({ error: "Question parameter is required." });
-    }
-
+    if (!question || typeof question !== "string") return res.status(400).json({ error: "Valid question parameter is required." });
+    if (standardAnswer && typeof standardAnswer !== "string") return res.status(400).json({ error: "Invalid standardAnswer" });
+    if (draftText && typeof draftText !== "string") return res.status(400).json({ error: "Invalid draftText" });
+    if (image && typeof image !== "string") return res.status(400).json({ error: "Image must be a base64 string" });
     try {
       const aiClient = getGeminiClient();
       const parts: any[] = [];
@@ -801,7 +863,7 @@ Return a STRICT JSON object only conforming to the exact schema:
 
       parts.push({ text: evalPrompt });
 
-      const modelName = "gemini-3.5-flash";
+      const modelName = "gemini-3.1-flash-lite";
       let apiResponse;
       let success = false;
 
@@ -948,6 +1010,79 @@ Return a JSON object:
         feedback: "Your handwritten answer has been registered. Review your answer sheet side-by-side with the official CBSE Model Answer / Topper's sheet to identify structural points for score optimization.",
         score: 70,
         isCorrect: true
+      });
+    }
+  });
+
+  
+  app.post("/api/generate-planner", async (req, res) => {
+    try {
+      const { classLevel, stats, mistakes } = req.body;
+      const aiClient = getGeminiClient();
+      
+      const prompt = `
+You are an expert AI "Boss Agent" and Study Planner for a ${classLevel} student.
+Your job is to analyze the student's recent activity, identify weak areas, incorporate backlog completion, and schedule live classes and practice modules.
+Generate a highly personalized 7-day study plan based on this data.
+
+Student Context & Stats:
+${JSON.stringify(stats, null, 2)}
+
+Recent Mistakes (Weak Areas to target):
+${JSON.stringify(mistakes, null, 2)}
+
+Create a personalized weekly timetable. For each day (0 to 6, where 0 is today), provide an array of tasks.
+Task Types allowed: "live", "backlog", "recorded", "practice", "revision", "paper".
+Priority allowed: "high", "medium", "low".
+
+Return a strict JSON object matching this schema:
+{
+  "weeklyPlan": [
+    {
+      "dayIndex": 0,
+      "dayName": "Today",
+      "tasks": [
+        {
+          "id": "task_1",
+          "type": "live",
+          "subject": "Mathematics",
+          "topic": "Quadratic Equations",
+          "time": "04:00 PM",
+          "duration": "90 mins",
+          "priority": "high",
+          "performanceContext": "Live class scheduled"
+        }
+      ]
+    }
+    // ... up to 7 days
+  ],
+  "agentFeedback": "A short, motivating paragraph summarizing what the agent noticed about their performance and why it scheduled things this way."
+}
+`;
+      
+      const apiResponse = await generateContentWithRetry(aiClient, {
+        model: "gemini-3.1-flash-lite",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+        }
+      });
+      
+      let parsedOutput;
+      const jsonText = apiResponse.text?.trim() || "{}";
+      const cleanJsonText = jsonText
+        .replace(/^\s*```json\s*/i, '')
+        .replace(/^\s*```\s*/i, '')
+        .replace(/\s*```\s*$/i, '')
+        .trim();
+        
+      parsedOutput = JSON.parse(cleanJsonText);
+      res.json(parsedOutput);
+    } catch (err) {
+      console.error("AI Planner generation failed:", err);
+      res.status(500).json({
+        error: "Failed to generate plan. Please try again.",
+        fallback: true
       });
     }
   });

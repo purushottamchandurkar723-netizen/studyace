@@ -6,6 +6,7 @@
 import { ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { auth } from "./firebase";
+import { enqueueCloudSync } from "../services/cloudSync";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -47,11 +48,7 @@ export function saveItem<T>(key: string, value: T): void {
 
     // Quietly schedule background cloud synchronization if authenticated
     if (currentUser) {
-      import('../services/cloudSync')
-        .then(({ enqueueCloudSync }) => {
-          enqueueCloudSync(currentUser.uid, key, value);
-        })
-        .catch(err => console.error('[CloudSync] Dynamic import failure:', err));
+      enqueueCloudSync(currentUser.uid, key, value);
     }
   } catch (e) {
     console.error('localStorage write failed:', e);
