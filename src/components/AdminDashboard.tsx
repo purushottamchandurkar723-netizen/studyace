@@ -1764,7 +1764,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                        <span className="bg-rose-100 text-rose-700 px-2 py-1 rounded text-xs font-bold">38% Avg</span>
                     </div>
                  </div>
-                 <button className="w-full mt-4 py-2 bg-surface2 text-ink2 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors">
+                 <button onClick={() => showToast('Revision module assigned!')} className="w-full mt-4 py-2 bg-surface2 text-ink2 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors">
                     Assign Revision Module
                  </button>
               </div>
@@ -1785,7 +1785,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                        <span className="bg-amber-100 text-amber-700 px-2 py-1 rounded text-xs font-bold">Pending</span>
                     </div>
                  </div>
-                 <button className="w-full mt-4 py-2 bg-surface2 text-ink2 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors">
+                 <button onClick={() => showToast('Doubt class scheduled!')} className="w-full mt-4 py-2 bg-surface2 text-ink2 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors">
                     Schedule Doubt Class
                  </button>
               </div>
@@ -1806,7 +1806,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                        <span className="bg-emerald-100 text-emerald-700 px-2 py-1 rounded text-xs font-bold">89% Avg</span>
                     </div>
                  </div>
-                 <button className="w-full mt-4 py-2 bg-surface2 text-ink2 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors">
+                 <button onClick={() => showToast('Advanced QB generated!')} className="w-full mt-4 py-2 bg-surface2 text-ink2 text-xs font-bold rounded-xl hover:bg-slate-100 transition-colors">
                     Generate Advanced QB
                  </button>
               </div>
