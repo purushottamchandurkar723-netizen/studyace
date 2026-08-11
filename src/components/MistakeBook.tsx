@@ -424,9 +424,9 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
                         Review Needed
                       </span>
                     )}
-                    <button className="text-ink3 hover:text-ink transition-colors">
+                    <span className="text-ink3 hover:text-ink transition-colors">
                       {isReviewOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-                    </button>
+                    </span>
                   </div>
                 </div>
 
