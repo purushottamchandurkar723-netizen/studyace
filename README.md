@@ -16,7 +16,7 @@ VidyPath is an AI-powered, high-precision learning companion built specifically 
 
 As an educational software portal handling high school student records, VidyPath incorporates strict compliance guardrails:
 
-1. **Zero Client Secrets**: The Google Gemini API key and any other sensitive tokens reside solely on the Express server backend (accessed via secure server-side environment parameters). No runtime credentials are leaked in the client-side bundle.
+1. **Zero Client Secrets**: Production AI requests run through a Netlify Function and Netlify AI Gateway. Local development can use a server-side Gemini key. No runtime credentials are included in the client bundle.
 2. **Identity Isolation & Firebase Rules**: All Firestore read and write actions are checked by secure, ownership-aware Firestore security policies (`firestore.rules`). An authenticated student cannot read, edit, or delete another student's progress record or notebook documents under any scenario.
 3. **Sanitized Inputs & Safe Query Buffers**: To mitigate document pollution and ID poisoning, inputs are sanitized prior to Firestore writes.
 4. **Offline and Sync Security**: Guest sessions operate purely inside sandboxed local storage, with an automated option to securely migrate cached progress to Firestore immediately upon signup.
@@ -77,7 +77,8 @@ npm run start
 
 The project utilizes a highly efficient, dual-layered SPA and full-stack structure:
 - **Client UI SPA (`/src`)**: Configured with React, Tailwind CSS, Lucide icons, and Motion micro-animations.
-- **Custom Backend Server (`/server.ts`)**: Built with Express. It acts as an API proxy handling model routing to avoid key leakages.
+- **Production AI API (`/netlify/functions`)**: Runs through Netlify Functions and AI Gateway so `/api/chat` works securely after deployment.
+- **Local Backend Server (`/server.ts`)**: Provides the Express + Vite development environment and local API routes.
 - **Data Model Management**: Initialized via Firebase Blueprint with local-first automated synchronization.
 
 ---
