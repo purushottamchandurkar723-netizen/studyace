@@ -24,6 +24,9 @@ service cloud.firestore {
     function isTeacherRole() {
       return isVerified() && getRole() == 'teacher';
     }
+    function isTesterRole() {
+      return isVerified() && getRole() == 'tester';
+    }
 
     function isOwnerEmail() {
       return isVerified() && 
@@ -45,7 +48,7 @@ service cloud.firestore {
              (!('class' in data) || data['class'] is string) &&
              (!('school' in data) || data['school'] is string) &&
              (!('photoURL' in data) || data['photoURL'] is string) &&
-             (!('role' in data) || (data['role'] is string && data['role'] in ['student', 'teacher', 'owner'])) &&
+             (!('role' in data) || (data['role'] is string && data['role'] in ['student', 'teacher', 'owner', 'tester'])) &&
              (!('streak' in data) || (
                data['streak'] is map &&
                (!('count' in data['streak']) || isNum(data['streak']['count'])) &&
@@ -125,6 +128,44 @@ service cloud.firestore {
              'timestamp' in data && data['timestamp'] == request.time;
     }
 
+
+
+
+    function isValidLiveChatMessage(data) {
+      return 'text' in data && data['text'] is string && data['text'].size() > 0 && data['text'].size() <= 500 &&
+             'userId' in data && data['userId'] == request.auth.uid &&
+             'userName' in data && data['userName'] is string &&
+             'timestamp' in data && data['timestamp'] == request.time;
+    }
+    function isValidLiveReaction(data) {
+      return 'emoji' in data && data['emoji'] is string && data['emoji'].size() <= 10 &&
+             'userId' in data && data['userId'] == request.auth.uid &&
+             'timestamp' in data && data['timestamp'] == request.time;
+    }
+
+    function isValidPollVote(data) {
+      return 'optionIndex' in data && data['optionIndex'] is number &&
+             'pollId' in data && data['pollId'] is string &&
+             'userId' in data && data['userId'] == request.auth.uid &&
+             'timestamp' in data && data['timestamp'] == request.time;
+    }
+
+    function isValidStroke(data) {
+      return 'points' in data && data['points'] is list &&
+             'color' in data && data['color'] is string &&
+             'size' in data && data['size'] is number &&
+             'timestamp' in data && data['timestamp'] == request.time;
+    }
+    function isValidLiveClass(data) {
+      return 'topic' in data && data['topic'] is string && data['topic'].size() <= 200 &&
+             'subject' in data && data['subject'] is string &&
+             'time' in data && data['time'] is string &&
+             'isStreaming' in data && data['isStreaming'] is bool &&
+             'teacherId' in data && data['teacherId'] == request.auth.uid &&
+             (!('activePoll' in data) || data['activePoll'] == null || (data['activePoll'] is map && 'question' in data['activePoll'] && 'options' in data['activePoll'] && data['activePoll']['options'] is list)) &&
+             (!('isWhiteboardActive' in data) || data['isWhiteboardActive'] is bool) &&
+             (!('whiteboardClearedAt' in data) || data['whiteboardClearedAt'] == request.time || data['whiteboardClearedAt'] is timestamp);
+    }
     function isValidLecture(data) {
       return 'title' in data && data['title'] is string && data['title'].size() <= 200 &&
              'description' in data && data['description'] is string &&
@@ -161,10 +202,10 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
       allow list: if isOwnerRole() || isTeacherRole();
-      allow create: if isOwner(userId) && isValidId(userId) && isValidUser(incoming()) &&
-                    (request.resource.data.role == 'student' || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
-                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time) &&
-                    (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time);
+      allow create: if (isOwner(userId) || isOwnerRole()) && isValidId(userId) && isValidUser(incoming()) &&
+                    (request.resource.data.role == 'student' || request.resource.data.role == 'tester' || request.resource.data.role == 'teacher' || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string) &&
+                    (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || request.resource.data.updatedAt is string);
       allow update: if (isOwner(userId) && isValidUser(incoming()) && 
                     (request.resource.data.role == resource.data.role || (request.resource.data.role == 'owner' && isOwnerEmail()))) || 
                     (isOwnerRole() && isValidUser(incoming()));
@@ -222,6 +263,17 @@ service cloud.firestore {
       }
     }
 
+    
+    match /sandbox_liveClasses/{document=**} {
+      allow read, write: if isTesterRole() || isTeacherRole() || isOwnerRole();
+    }
+    match /sandbox_content/{document=**} {
+      allow read, write: if isTesterRole() || isTeacherRole() || isOwnerRole();
+    }
+    match /sandbox_users/{document=**} {
+      allow read, write: if isTesterRole() || isTeacherRole() || isOwnerRole();
+    }
+
     match /app_settings/{docId} {
       allow read: if true;
       allow create, update, delete: if isOwnerRole();
@@ -230,16 +282,46 @@ service cloud.firestore {
     match /lectures/{lectureId} {
       allow get, list: if isVerified();
       allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(lectureId) && isValidLecture(incoming()) &&
-                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string);
       allow update: if (isOwnerRole() || isTeacherRole()) && isValidLecture(incoming()) &&
                     (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isOwnerRole() || isTeacherRole();
     }
 
+
+    match /liveClasses/{classId} {
+      allow get, list: if isVerified();
+      allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(classId) && isValidLiveClass(incoming());
+      allow update: if (isOwnerRole() || isTeacherRole()) && isValidLiveClass(incoming());
+      allow delete: if (isOwnerRole() || isTeacherRole());
+
+
+      match /whiteboardStrokes/{strokeId} {
+        allow get, list: if isVerified();
+        allow create: if isTeacherRole() && isValidStroke(incoming());
+        allow delete: if isTeacherRole();
+      }
+      match /messages/{messageId} {
+        allow get, list: if isVerified();
+        allow create: if isVerified() && isValidId(messageId) && isValidLiveChatMessage(incoming());
+        allow delete: if (isOwnerRole() || isTeacherRole());
+      }
+      match /pollVotes/{userId} {
+        allow get, list: if isVerified();
+        allow create, update: if isOwner(userId) && isValidPollVote(incoming());
+        allow delete: if (isOwnerRole() || isTeacherRole());
+      }
+      match /reactions/{reactionId} {
+        allow get, list: if isVerified();
+        allow create: if isVerified() && isValidId(reactionId) && isValidLiveReaction(incoming());
+        allow delete: if (isOwnerRole() || isTeacherRole());
+      }
+    }
+
     match /customTests/{testId} {
       allow get, list: if isVerified();
       allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(testId) && isValidCustomTest(incoming()) &&
-                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string);
       allow update: if (isOwnerRole() || isTeacherRole()) && isValidCustomTest(incoming()) &&
                     (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isOwnerRole() || isTeacherRole();

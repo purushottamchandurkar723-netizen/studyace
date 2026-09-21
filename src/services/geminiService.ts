@@ -208,30 +208,42 @@ async function getAIResponseWithImage(prompt: string, base64Image: string): Prom
 export async function adjustStudyPlan(currentPlan: any, userRequest: string, subjectsList: string[]): Promise<any> {
   const targetDate = getSyllabusTargetDate();
   const prompt = `You are a smart Personal Study Assistant. You have full access to modify the student's study plan.
-Current Plan: ${JSON.stringify(currentPlan)}
+Current Plan (Array of DailyPlan objects): ${JSON.stringify(currentPlan)}
 Available Subjects: ${subjectsList.join(', ')}
 Syllabus Completion Target Date: ${targetDate}
 User's Request: "${userRequest}"
 
 Goal: 
 1. Modify the current study plan according to the user's demand.
-2. If the user wants to reschedule (e.g., "I'm busy today", "Move Maths to tomorrow"), intelligently shift tasks between 'today_plan' and 'roadmap' without increasing the long-term workload too much. Ensure all chapters are planned to be completed on or before the Syllabus Completion Target Date.
+2. If the user wants to reschedule (e.g., "I'm busy today", "Move Maths to tomorrow"), intelligently shift tasks between days in the array.
 3. If they want to add/remove focus, update the subjects in the plan using the available subjects.
-4. Ensure the modified plan still follows the student's proficiency level constraints.
-5. Return the FULL updated plan in the same JSON structure.
+4. Return the FULL updated plan in the EXACT SAME JSON structure, which is an array of DailyPlan objects.
 
-Return STRICT JSON:
-{
-  "roadmap": [...],
-  "today_plan": {...}
-}`;
+Return STRICT JSON ARRAY exactly matching the input structure:
+[
+  {
+    "dayIndex": 0,
+    "dayName": "Today",
+    "tasks": [ ... ]
+  },
+  ...
+]`;
 
   const raw = await getAIResponse(prompt);
   const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-  const s = jt.indexOf('{');
-  const e = jt.lastIndexOf('}');
+  const s = jt.indexOf('[');
+  const e = jt.lastIndexOf(']');
   if (s === -1 || e === -1) throw new Error('Invalid JSON format from AI');
-  return JSON.parse(jt.slice(s, e + 1));
+  let parsed = JSON.parse(jt.slice(s, e + 1));
+  
+  // Robustness check: Ensure dayIndex is a number
+  if (Array.isArray(parsed)) {
+    parsed = parsed.map((day, idx) => ({
+      ...day,
+      dayIndex: typeof day.dayIndex === 'number' ? day.dayIndex : (parseInt(day.dayIndex) || idx)
+    }));
+  }
+  return parsed;
 }
 
 export async function fetchAdaptiveStudyPlan(timeMinutes: number, level: string, subjectsList: string[]): Promise<any> {

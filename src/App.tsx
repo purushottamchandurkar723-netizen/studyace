@@ -38,6 +38,9 @@ import MasteryDashboard from './components/MasteryDashboard';
 import ExamReadinessDashboard from './components/ExamReadinessDashboard';
 import AuthModal from './components/AuthModal';
 import AdminDashboard from './components/AdminDashboard';
+import TesterDashboard from './components/TesterDashboard';
+import TeacherDashboard from './components/TeacherDashboard';
+
 import Subscription from './components/Subscription';
 import VersionCheck from './components/VersionCheck';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -65,6 +68,7 @@ export type Screen =
   | 'mastery-dashboard'
   | 'exam-readiness'
   | 'admin-dashboard'
+  | 'teacher-dashboard'
   | 'subscription';
 
 function AppInner() {
@@ -128,6 +132,10 @@ function AppInner() {
         </div>
       </div>
     );
+  }
+
+  if (profile?.role === 'tester') {
+    return <TesterDashboard />;
   }
 
   return (
@@ -228,6 +236,10 @@ function AppInner() {
             {screen === 'subscription' && (
               <Subscription navigateTo={navigateTo} showToast={showToast} />
             )}
+            {screen === 'teacher-dashboard' && (
+              <TeacherDashboard navigateTo={navigateTo} showToast={showToast} />
+            )}
+
           </>
       </main>
 

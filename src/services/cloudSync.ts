@@ -62,7 +62,7 @@ export async function pullCloudSync(userId: string, showToast?: (msg: string) =>
     let updatedCount = 0;
     querySnapshot.forEach((docSnap) => {
       const key = docSnap.id;
-      const data = docSnap.data();
+      const data = docSnap.data() as any;
       if (data && typeof data.value === 'string') {
         const localKey = `${userId}_${key}`;
         localStorage.setItem(localKey, data.value);

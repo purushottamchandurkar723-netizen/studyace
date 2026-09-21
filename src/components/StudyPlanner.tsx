@@ -3,8 +3,10 @@ import { Screen } from '../App';
 import { ArrowLeft, Calendar, PlayCircle, Clock, CheckCircle2, RefreshCw, Target, BookOpen, Brain, Zap, ArrowRight, Video, Flame, TrendingUp, AlertCircle, FileText, Loader2, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, loadItem } from '../lib/utils';
+import { cn, loadItem, saveItem } from '../lib/utils';
 import { getSyllabusAggregateStats } from '../utils/masteryHelper';
+import PlannerChat from './PlannerChat';
+import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 
 interface PlannerProps {
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null) => void;
@@ -57,8 +59,9 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
     showToast('The Boss Agent is analyzing your performance...');
     
     try {
-      const stats = getSyllabusAggregateStats();
+            const stats = getSyllabusAggregateStats();
       const mistakes = loadItem<any[]>('vidypath_mistakes_v1', []).slice(0, 5); // Send top 5 recent mistakes
+      const liveClasses = loadItem<any[]>('vidyaguru_live_classes', []);
       
       const response = await fetch('/api/generate-planner', {
         method: 'POST',
@@ -66,7 +69,8 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
         body: JSON.stringify({
           classLevel: selectedClass,
           stats,
-          mistakes
+          mistakes,
+          liveClasses
         })
       });
       
@@ -77,8 +81,8 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
       if (data && data.weeklyPlan) {
         setWeeklyPlan(data.weeklyPlan);
         setAgentFeedback(data.agentFeedback || "I've optimized your schedule based on your recent activity.");
-        localStorage.setItem('vidyaguru_weekly_plan', JSON.stringify(data.weeklyPlan));
-        localStorage.setItem('vidyaguru_agent_feedback', data.agentFeedback || '');
+        saveItem('vidyaguru_weekly_plan', data.weeklyPlan);
+        saveItem('vidyaguru_agent_feedback', data.agentFeedback || '');
         setHasGenerated(true);
         showToast('Planner generated successfully!');
       }
@@ -92,9 +96,7 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
 
   const getTaskIcon = (type: TaskType) => {
     switch(type) {
-      case 'live': return <span className="relative flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span></span>;
       case 'backlog': return <Clock className="w-4 h-4 text-amber-500" />;
-      case 'recorded': return <Video className="w-4 h-4 text-blue-500" />;
       case 'practice': return <Target className="w-4 h-4 text-emerald-500" />;
       case 'revision': return <RefreshCw className="w-4 h-4 text-orange" />;
       case 'paper': return <FileText className="w-4 h-4 text-indigo-500" />;
@@ -403,6 +405,18 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
 
         </div>
       </div>
+      {/* Planner Chat Bot */}
+      {hasGenerated && (
+        <PlannerChat 
+          currentPlan={weeklyPlan}
+          onPlanUpdate={(newPlan) => {
+            setWeeklyPlan(newPlan);
+            saveItem('vidyaguru_weekly_plan', newPlan);
+            showToast('Plan successfully adjusted by Assistant!');
+          }}
+          subjectsList={Object.values(CLASS_SUBJECTS[selectedClass] || SUBJECTS).map((s: any) => s.label)}
+        />
+      )}
     </div>
   );
 }

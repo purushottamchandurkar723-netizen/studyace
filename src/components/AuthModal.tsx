@@ -63,7 +63,9 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     } catch (err: any) {
       console.error(err);
       let errMsg = err.message || 'An authentication error occurred';
-      if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+      if (err?.code === 'auth/operation-not-allowed') {
+        errMsg = 'Email/Password sign-in is disabled in Firebase Console. Please enable it under Authentication > Sign-in method.';
+      } else if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
         errMsg = 'Invalid email or password. Please try again.';
       } else if (err.code === 'auth/email-already-in-use') {
         errMsg = 'This email address is already in use by another student.';

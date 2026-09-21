@@ -114,23 +114,21 @@ export function calculateChapterMastery(subjectKey: string, chapterName: string)
   const fixedMistakes = chapterMistakes.filter(m => m.originalSolved && m.similarSolved).length;
   const recovery_pct = totalMistakes === 0 ? 100 : Math.round((fixedMistakes / totalMistakes) * 100);
   
-  // Weights mapped exactly to requested Mastery Dashboard requirements:
-  // 1. Lecture = 20% (contrib = lectureWeight)
-  // 2. Question Bank = 25% (contrib = qbank_accuracy * 0.25)
-  // 3. Quiz = 25% (contrib = quiz_accuracy * 0.25)
-  // 4. Mistake Recovery = 15% (contrib = recovery_pct * 0.15)
-  // 5. Revision = 10% (contrib = Math.min(revisions_count, 4) * 2.5) -> scaled 0 to 10%
-  // 6. Tricks = 5% (contrib = tricks_completed ? 5 : 0)
+  // Adjusted Weights for Student-Led Planner (No Lectures):
+  // 1. Question Bank = 35% (contrib = qbank_accuracy * 0.35)
+  // 2. Quiz = 35% (contrib = quiz_accuracy * 0.35)
+  // 3. Mistake Recovery = 15% (contrib = recovery_pct * 0.15)
+  // 4. Revision = 10% (contrib = Math.min(revisions_count, 4) * 2.5) -> scaled 0 to 10%
+  // 5. Tricks = 5% (contrib = tricks_completed ? 5 : 0)
   
   const notes_completed = state.notes_completed ?? false;
-  const lectureWeight = state.lecture_completed ? 20 : 0;
   const tricksWeight = state.tricks_completed ? 5 : 0;
-  const qbWeight = state.qbank_accuracy * 0.25;
-  const quizWeight = quiz_accuracy * 0.25;
+  const qbWeight = state.qbank_accuracy * 0.35;
+  const quizWeight = quiz_accuracy * 0.35;
   const mistakeWeight = recovery_pct * 0.15;
   const revWeight = Math.min(state.revisions_count, 4) * 2.5; // weight max 10%
   
-  const masteryScore = Math.round(lectureWeight + tricksWeight + qbWeight + quizWeight + mistakeWeight + revWeight);
+  const masteryScore = Math.round(tricksWeight + qbWeight + quizWeight + mistakeWeight + revWeight);
   const clampedMastery = Math.min(100, Math.max(0, masteryScore));
   
   // Status levels:
@@ -145,7 +143,6 @@ export function calculateChapterMastery(subjectKey: string, chapterName: string)
   
   // Remaining Tasks
   const remainingTasks: string[] = [];
-  if (!state.lecture_completed) remainingTasks.push('Complete lecture video');
   if (!notes_completed) remainingTasks.push('Read chapter revision notes');
   if (!state.tricks_completed) remainingTasks.push('Complete study of tricks and memory hacks');
   if (state.qbank_accuracy < 80) {
@@ -160,8 +157,7 @@ export function calculateChapterMastery(subjectKey: string, chapterName: string)
   
   if (state.revisions_count < 1) remainingTasks.push('Complete at least 1 Chapter Revision');
   
-  // Progress % (Percentage of requirements met for completion - 7 items)
-  // ✓ Lecture completed (1)
+  // Progress % (Percentage of requirements met for completion - 6 items)
   // ✓ Notes read (1)
   // ✓ Tricks completed (1)
   // ✓ Question Bank accuracy >= 80% (1)
@@ -169,16 +165,15 @@ export function calculateChapterMastery(subjectKey: string, chapterName: string)
   // ✓ Mistake Review completed (all chapter mistakes must be fixed) (1)
   // ✓ Revision completed (revisions_count >= 1) (1)
   let metCount = 0;
-  if (state.lecture_completed) metCount++;
   if (notes_completed) metCount++;
   if (state.tricks_completed) metCount++;
   if (state.qbank_accuracy >= 80) metCount++;
   if (quiz_accuracy >= 80) metCount++;
   if (unfixedCount === 0) metCount++;
   if (state.revisions_count >= 1) metCount++;
-  const progressPct = Math.round((metCount / 7) * 100);
+  const progressPct = Math.round((metCount / 6) * 100);
   
-  const isCompleted = metCount === 7;
+  const isCompleted = metCount === 6;
   
   return {
     masteryScore: clampedMastery,
@@ -385,20 +380,7 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
       if (!isFinished) {
         const mastery = calculateChapterMastery(subKey, chName);
         
-        if (!mastery.state.lecture_completed) {
-          queue.push({
-            id: `lecture-${subKey}-${chName}`,
-            subject: sub.label,
-            subjectKey: subKey,
-            chapter: chName,
-            topic: `Watch lecture video: ${chName}`,
-            type: 'progress',
-            durationMins: 20,
-            priorityLabel: 'Normal',
-            actionLabel: 'Complete video lecture'
-          });
-        }
-        else if (!(mastery.state.notes_completed ?? false)) {
+        if (!(mastery.state.notes_completed ?? false)) {
           queue.push({
             id: `notes-${subKey}-${chName}`,
             subject: sub.label,

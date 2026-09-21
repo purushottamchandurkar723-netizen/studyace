@@ -12,8 +12,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ProgressRecord } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import { db, handleFirestoreError, OperationType, doc, getDoc, setDoc, serverTimestamp } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType, doc, getDoc, setDoc, serverTimestamp, collection, onSnapshot } from '../lib/firebase';
 import { 
+  Video,
   Bell, 
   Zap, 
   FlaskConical, 
@@ -39,6 +40,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import DoubtSolverChat from './DoubtSolverChat';
+import LiveClassPlayer from './LiveClassPlayer';
 import { fetchLiveCBSEUpdates, CBSEUpdate } from '../services/newsService';
 import { getBadgeStatuses } from '../utils/badgeHelper';
 
@@ -51,6 +53,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
   const { user, profile, setAuthModalOpen, selectedClass, setSelectedClass } = useAuth();
   const { settings } = useSettings();
   
+  const [activeStreamClass, setActiveStreamClass] = useState<any>(null);
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [comingSoonSubject, setComingSoonSubject] = useState<{ key: string, label: string, icon: string } | null>(null);
   const [comingSoonPriorityTopic, setComingSoonPriorityTopic] = useState('');
@@ -81,6 +84,19 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
   });
 
   const [revDueCount, setRevDueCount] = useState(0);
+  const [liveClasses, setLiveClasses] = useState<any[]>([]);
+
+
+
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'liveClasses'), (snapshot) => {
+      const classes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      setLiveClasses(classes);
+    }, (error) => {
+      console.error(error);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     try {
@@ -126,7 +142,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
       try {
         const snap = await getDoc(doc(db, 'users', user.uid));
         if (snap.exists()) {
-          const data = snap.data();
+          const data = snap.data() as any;
           if (data.secondLanguage) {
             setActiveLanguage(data.secondLanguage);
             saveItem('vidypath_active_language', data.secondLanguage);
@@ -526,6 +542,66 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
         </div>
       </div>
 
+
+      {/* Live Classes Banner */}
+      {settings.liveClassesEnabled && liveClasses.filter(c => c.isStreaming).length > 0 && (
+        <div className="bg-red-500 rounded-3xl p-1 shadow-lg shadow-red-500/20 overflow-hidden">
+          <div className="bg-red-500 rounded-[22px] p-4 text-white relative">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-white opacity-10 rounded-full blur-2xl -translate-y-10 translate-x-10 pointer-events-none" />
+            <h3 className="text-sm font-black uppercase tracking-widest flex items-center gap-2 mb-3">
+              <span className="w-2 h-2 bg-white rounded-full animate-pulse" /> Live Now
+            </h3>
+            <div className="space-y-2">
+              {liveClasses.filter(c => c.isStreaming).map(cls => (
+                <div key={cls.id} className="flex items-center justify-between bg-black/10 rounded-xl p-3 border border-white/10 hover:bg-black/20 transition-all cursor-pointer">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
+                       <Video className="w-5 h-5 text-white" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold">{cls.topic}</h4>
+                      <p className="text-xs font-semibold uppercase opacity-80">{cls.subject} • Teacher Desk</p>
+                    </div>
+                  </div>
+                  <button onClick={() => setActiveStreamClass(cls)} className="px-4 py-1.5 bg-white text-red-600 font-bold text-[10px] uppercase tracking-widest rounded-lg hover:bg-red-50 transition-colors">Join Live Class</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* Scheduled Live Classes Section */}
+      {settings.liveClassesEnabled && liveClasses.filter(c => !c.isStreaming).length > 0 && (
+        <div className="bg-surface border border-border rounded-3xl p-6 shadow-sm">
+          <h3 className="text-sm font-black uppercase tracking-widest text-ink3 mb-4 flex items-center gap-2">
+            <Video className="w-4 h-4 text-indigo-500" /> Upcoming Live Classes
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {liveClasses.filter(c => !c.isStreaming).map(cls => (
+              <div key={cls.id} className="p-4 border border-border bg-surface2 rounded-2xl flex items-center justify-between">
+                 <div className="flex items-center gap-4">
+                   <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                     <Video className="w-5 h-5" />
+                   </div>
+                   <div>
+                     <h4 className="font-bold text-ink text-sm">{cls.topic}</h4>
+                     <div className="flex gap-2 text-[10px] text-ink3 font-medium mt-1">
+                       <span className="bg-surface px-2 py-0.5 rounded uppercase font-black border border-border">{cls.subject}</span>
+                       <span>{cls.time}</span>
+                     </div>
+                   </div>
+                 </div>
+                 <button className="px-3 py-1.5 bg-slate-200 text-slate-500 rounded-lg text-[9px] font-black uppercase tracking-widest cursor-not-allowed">
+                   Waiting
+                 </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Workspace Class Selector Pills Segment */}
       <div className="bg-surface p-5 rounded-[32px] border border-border shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4 text-left">
         <div className="space-y-0.5">
@@ -680,8 +756,8 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
               { label: 'Papers', icon: '📄', screen: 'sample-papers', bg: 'bg-[#EDFDF3] border-[#D1F9E0] text-emerald-700 dark:bg-[#0C2A1A] dark:border-[#195634]', shape: 'rounded-[16px]' },
               { label: 'Path Planner', icon: '📅', screen: 'planner', bg: 'bg-[#FFF0F5] border-[#FFD2E2] text-[#DB2777] dark:bg-[#340816] dark:border-[#68112D]', shape: 'rounded-[20px]' },
               { label: 'Date', icon: '📆', screen: 'date-sheet', bg: 'bg-[#F2F1FF] border-[#E2DBFF] text-purple-700 dark:bg-[#1A114E] dark:border-[#35268A]', shape: 'rounded-[24px]' },
-              ...(profile?.role === 'owner' ? [
-                { label: 'Admin', icon: '📊', screen: 'admin-dashboard', bg: 'bg-[#EDFDF3] border-[#D1F9E0] text-emerald-700 dark:bg-[#0C2A1A] dark:border-[#195634]', shape: 'rounded-xl' }
+              ...(profile?.role === 'owner' || profile?.role === 'teacher' ? [
+                { label: profile?.role === 'teacher' ? 'Teacher Dash' : 'Admin', icon: '📊', screen: profile?.role === 'teacher' ? 'teacher-dashboard' : 'admin-dashboard', bg: 'bg-[#EDFDF3] border-[#D1F9E0] text-emerald-700 dark:bg-[#0C2A1A] dark:border-[#195634]', shape: 'rounded-xl' }
               ] : [])
             ]
             .filter(item => {
@@ -994,7 +1070,13 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
 
       {/* Celebratory Streak Modal */}
       <AnimatePresence>
-        {showCelebration && (
+        {activeStreamClass && (
+        <LiveClassPlayer 
+          cls={activeStreamClass}
+          onClose={() => setActiveStreamClass(null)}
+        />
+      )}
+      {showCelebration && (
           <div key="celebration-modal-overlay" className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             {/* Backdrop */}
             <motion.div

@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { saveItem, loadItem } from '../lib/utils';
 import { Screen } from '../App';
 import { motion } from 'motion/react';
 import { 
@@ -18,7 +19,7 @@ import { getRealAnalytics, getSimulatedAnalytics, isUserAdmin, AnalyticsEvent } 
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useVersion } from '../context/VersionContext';
-import { db, collection, getDocs, doc, setDoc, deleteDoc, query, orderBy, initializeApp, getAuth, createUserWithEmailAndPassword, updateProfile, signOut } from '../lib/firebase';
+import { db, collection, getDocs, doc, setDoc, deleteDoc, query, orderBy, initializeApp, getAuth, createUserWithEmailAndPassword, updateProfile, signOut, onSnapshot, updateDoc } from '../lib/firebase';
 import { SUBJECTS } from '../constants';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -28,6 +29,66 @@ interface AdminDashboardProps {
 }
 
 export default function AdminDashboard({ navigateTo, showToast }: AdminDashboardProps) {
+  const [liveClassesList, setLiveClassesList] = useState<any[]>([]);
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'liveClasses'), (snapshot) => {
+      const classes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      setLiveClassesList(classes);
+    });
+    return () => unsub();
+  }, []);
+  
+  const handleAddResource = async (id: string, currentResources: any[] = []) => {
+    const title = window.prompt("Enter resource title (e.g. PDF Notes):");
+    if (!title) return;
+    const url = window.prompt("Enter resource URL:");
+    if (!url) return;
+    try {
+      const updated = [...currentResources, { id: Date.now().toString(), title, url }];
+      await updateDoc(doc(db, 'liveClasses', id), { resources: updated });
+      showToast('Resource added successfully!');
+    } catch(e) {
+      console.error(e);
+      showToast('Failed to add resource.');
+    }
+  };
+
+  
+
+  const [newClassSubj, setNewClassSubj] = useState('Mathematics');
+  const [newClassTopic, setNewClassTopic] = useState('');
+  const [newClassTime, setNewClassTime] = useState('');
+
+  const handleAddLiveClass = async () => {
+    if (!newClassTopic || !newClassTime) return;
+    try {
+      const docRef = doc(collection(db, 'liveClasses'));
+      await setDoc(docRef, {
+        subject: newClassSubj,
+        topic: newClassTopic,
+        time: newClassTime,
+        duration: '60m',
+        teacherId: 'admin',
+        isStreaming: false
+      });
+      setNewClassTopic('');
+      setNewClassTime('');
+      showToast('Live class scheduled!');
+    } catch (e) {
+      console.error(e);
+      showToast('Failed to schedule class.');
+    }
+  };
+
+  const handleRemoveLiveClass = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'liveClasses', id));
+      showToast('Live class removed.');
+    } catch(e) {
+      console.error(e);
+    }
+  };
+
   const { user, profile } = useAuth();
   const { settings, updateSettings } = useSettings();
   const { versionSettings, updateVersionSettings } = useVersion();
@@ -61,6 +122,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
   const [newTeacherName, setNewTeacherName] = useState<string>('');
   const [newTeacherEmail, setNewTeacherEmail] = useState<string>('');
   const [newTeacherPassword, setNewTeacherPassword] = useState<string>('');
+  const [newTeacherRole, setNewTeacherRole] = useState<'teacher' | 'tester'>('teacher');
   const [newTeacherSchool, setNewTeacherSchool] = useState<string>('');
   const [newTeacherClass, setNewTeacherClass] = useState<string>('CBSE Class 10');
   const [registeringTeacher, setRegisteringTeacher] = useState<boolean>(false);
@@ -137,9 +199,9 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
         const qSnap = await getDocs(collection(db, 'feedbacks'));
         const list = qSnap.docs.map(doc => ({
           id: doc.id,
-          ...doc.data(),
-          timestampStr: doc.data().timestamp?.toDate 
-            ? doc.data().timestamp.toDate().toLocaleString() 
+          ...doc.data() as any,
+          timestampStr: (doc.data() as any).timestamp?.toDate 
+            ? (doc.data() as any).timestamp.toDate().toLocaleString() 
             : new Date().toLocaleString()
         }));
         setFeedbacks(list);
@@ -160,7 +222,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       const snap = await getDocs(collection(db, 'users'));
       const list = snap.docs.map(doc => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data() as any
       }));
       setUsersList(list);
     } catch (err) {
@@ -176,11 +238,11 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     setLoadingContent(true);
     try {
       const lecSnap = await getDocs(collection(db, 'lectures'));
-      const listLec = lecSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const listLec = lecSnap.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
       setAllLectures(listLec);
 
       const testSnap = await getDocs(collection(db, 'customTests'));
-      const listTest = testSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const listTest = testSnap.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
       setAllTests(listTest);
     } catch (err) {
       console.error("Failed to load platform content:", err);
@@ -250,7 +312,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
         secondLanguage: 'hindi',
         streak: { count: 0, lastActiveDate: '' },
         role: 'student', // compliant with default initial create rule
-        createdAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(), // keep string as rules now allow it
         updatedAt: new Date().toISOString()
       };
 
@@ -263,11 +325,11 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
 
       // Promote to 'teacher' role using owner authentication
       await setDoc(userDocRef, {
-        role: 'teacher',
+        role: newTeacherRole,
         updatedAt: new Date().toISOString()
       }, { merge: true });
 
-      showToast(`🎓 Teacher ${newTeacherName} successfully added!`);
+      showToast(`🎓 ${newTeacherRole === 'tester' ? 'Tester' : 'Teacher'} ${newTeacherName} successfully added!`);
       setShowAddTeacherModal(false);
       setNewTeacherName('');
       setNewTeacherEmail('');
@@ -278,7 +340,11 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       fetchUsers();
     } catch (err: any) {
       console.error("Teacher creation failed:", err);
-      showToast(`❌ Registration failed: ${err.message || err}`);
+      if (err?.code === 'auth/operation-not-allowed') {
+        showToast("❌ Registration failed: Email/Password sign-in is disabled in Firebase Console. Please enable it under Authentication > Sign-in method.");
+      } else {
+        showToast(`❌ Registration failed: ${err.message || err}`);
+      }
     } finally {
       if (secondaryApp) {
         try {
@@ -439,7 +505,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     setSelectedCohortStudent(targetStudent);
     try {
       const pSnap = await getDocs(collection(db, 'users', targetStudent.id, 'progress'));
-      setStudentProgressList(pSnap.docs.map(doc => doc.data()));
+      setStudentProgressList(pSnap.docs.map(doc => (doc.data() as any)));
 
       const planSnap = await getDocs(collection(db, 'users', targetStudent.id, 'plans'));
       if (!planSnap.empty) {
@@ -1103,8 +1169,8 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                 <div className="flex items-center gap-2">
                   <span className="p-2 rounded-xl bg-teal-50 text-teal-600 border border-teal-200 text-sm">🎓</span>
                   <div>
-                    <h3 className="font-display font-black text-ink text-base">Pre-Register New Teacher</h3>
-                    <p className="text-ink3 text-[10px] uppercase font-bold tracking-wider">Create credentials and activate teacher role</p>
+                    <h3 className="font-display font-black text-ink text-base">Pre-Register New Account</h3>
+                    <p className="text-ink3 text-[10px] uppercase font-bold tracking-wider">Create credentials and assign role</p>
                   </div>
                 </div>
                 <button
@@ -1130,6 +1196,17 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-ink3 tracking-widest mb-1.5">Account Role <span className="text-orange">*</span></label>
+                    <select
+                      value={newTeacherRole}
+                      onChange={(e) => setNewTeacherRole(e.target.value as any)}
+                      className="w-full px-3.5 py-2 text-xs bg-surface2 border border-border focus:border-teal-600 rounded-xl focus:outline-none text-ink font-semibold mb-4"
+                    >
+                      <option value="teacher">Teacher</option>
+                      <option value="tester">Tester (Split-Screen)</option>
+                    </select>
+                  </div>
                   <div>
                     <label className="block text-[10px] font-black uppercase text-ink3 tracking-widest mb-1.5">Class / Curriculum <span className="text-orange">*</span></label>
                     <select
@@ -1262,6 +1339,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                             <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
                               usr.role === 'owner' ? 'bg-orange-mid text-orange border-orange/40' :
                               usr.role === 'teacher' ? 'bg-teal-50 text-teal-600 border-teal-200' :
+                              usr.role === 'tester' ? 'bg-indigo-50 text-indigo-600 border-indigo-200' :
                               'bg-surface2 text-ink3 border-border/80'
                             }`}>
                               {usr.role || 'student'}
@@ -1305,7 +1383,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                               >
                                 <GraduationCap className="w-3 h-3" /> Make Teacher
                               </button>
-                            ) : usr.role === 'teacher' ? (
+                            ) : usr.role === 'teacher' || usr.role === 'tester' ? (
                               <button
                                 onClick={() => handleUpdateRole(usr.id, 'student')}
                                 className="px-3 py-1.5 bg-surface hover:bg-surface2 text-ink2 border border-border font-black text-[9px] uppercase tracking-widest rounded-lg flex items-center gap-1 cursor-pointer transition-all"
@@ -1708,11 +1786,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
             </div>
             
             <div className="space-y-4">
-               {[
-                 { id: 1, subject: 'Mathematics', topic: 'Quadratic Equations', time: 'Mon, 04:00 PM', duration: '90m' },
-                 { id: 2, subject: 'Science', topic: 'Carbon and its Compounds', time: 'Tue, 05:30 PM', duration: '120m' },
-                 { id: 3, subject: 'Social Science', topic: 'Nationalism in India', time: 'Wed, 06:00 PM', duration: '60m' },
-               ].map(cls => (
+               {liveClassesList.map(cls => (
                  <div key={cls.id} className="flex items-center justify-between p-4 border border-border rounded-2xl hover:border-orange transition-all">
                    <div className="flex items-center gap-4">
                      <div className="w-10 h-10 bg-red-50 text-red-600 rounded-xl flex items-center justify-center">
@@ -1727,9 +1801,21 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                        </div>
                      </div>
                    </div>
-                   <button onClick={() => showToast('Removing class...')} className="text-slate-400 hover:text-red-500 transition-colors p-2">
-                     <Trash className="w-4 h-4" />
-                   </button>
+                   <div className="flex items-center gap-2">
+                       <button
+                         onClick={() => handleAddResource(cls.id, cls.resources)}
+                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100"
+                         title="Add Resource"
+                       >
+                         Add Resource
+                       </button>
+                       <button onClick={async () => {
+                          await deleteDoc(doc(db, 'liveClasses', cls.id));
+                          showToast('Class removed.');
+                       }} className="text-slate-400 hover:text-red-500 transition-colors p-2">
+                         <Trash className="w-4 h-4" />
+                       </button>
+                   </div>
                  </div>
                ))}
             </div>
@@ -2017,6 +2103,18 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
 
               <div className="space-y-4">
                 <h3 className="font-bold text-sm tracking-wider uppercase text-ink2 border-b border-border pb-1">App Modules</h3>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
+                         checked={settings.liveClassesEnabled} 
+                         onChange={(e) => updateSettings({ liveClassesEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Live Classes module</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
+                         checked={settings.lecturesEnabled} 
+                         onChange={(e) => updateSettings({ lecturesEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Lectures module</span>
+                </label>
                 <label className="flex items-center gap-3 cursor-pointer">
                   <input type="checkbox" className="w-4 h-4 cursor-pointer accent-indigo-500" 
                          checked={settings.notesEnabled} 

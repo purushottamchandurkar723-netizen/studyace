@@ -91,7 +91,7 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
 
       unsubscribe = onSnapshot(q, (snapshot) => {
         const msgs = snapshot.docs.map(doc => {
-          const data = doc.data();
+          const data = (doc.data() as any);
           return {
             role: data.role,
             content: data.content

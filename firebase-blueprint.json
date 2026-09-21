@@ -5,36 +5,102 @@
       "description": "Stores user preferences and basic info",
       "type": "object",
       "properties": {
-        "level": { "type": "string", "enum": ["weak", "average", "strong"] },
-        "time": { "type": "number", "description": "Daily study time in minutes" },
-        "secondLanguage": { "type": "string", "enum": ["hindi", "hindi_b", "marathi"], "description": "User's chosen elective language" },
-        "name": { "type": "string", "description": "The student's full name" },
-        "class": { "type": "string", "description": "The student's class (e.g., CBSE Class 10)" },
-        "school": { "type": "string", "description": "The student's school (optional)" },
-        "photoURL": { "type": "string", "description": "The student's profile photo URL" },
+        "level": {
+          "type": "string",
+          "enum": [
+            "weak",
+            "average",
+            "strong"
+          ]
+        },
+        "time": {
+          "type": "number",
+          "description": "Daily study time in minutes"
+        },
+        "secondLanguage": {
+          "type": "string",
+          "enum": [
+            "hindi",
+            "hindi_b",
+            "marathi"
+          ],
+          "description": "User's chosen elective language"
+        },
+        "name": {
+          "type": "string",
+          "description": "The student's full name"
+        },
+        "class": {
+          "type": "string",
+          "description": "The student's class (e.g., CBSE Class 10)"
+        },
+        "school": {
+          "type": "string",
+          "description": "The student's school (optional)"
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "The student's profile photo URL"
+        },
         "streak": {
           "type": "object",
           "description": "User's study streak counter and last active date",
           "properties": {
-            "count": { "type": "number" },
-            "lastActiveDate": { "type": "string" }
+            "count": {
+              "type": "number"
+            },
+            "lastActiveDate": {
+              "type": "string"
+            }
           }
         },
-        "role": { "type": "string", "enum": ["student", "teacher", "owner"], "description": "The user's assigned role" },
-        "plan": { "type": "string", "enum": ["free", "premium"], "description": "User's current subscription plan" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "role": {
+          "type": "string",
+          "enum": [
+            "student",
+            "teacher",
+            "owner"
+          ],
+          "description": "The user's assigned role"
+        },
+        "plan": {
+          "type": "string",
+          "enum": [
+            "free",
+            "premium"
+          ],
+          "description": "User's current subscription plan"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["level", "time", "role"]
+      "required": [
+        "level",
+        "time",
+        "role"
+      ]
     },
     "AdaptivePlan": {
       "title": "Study Plan",
       "description": "The current roadmap and daily tasks",
       "type": "object",
       "properties": {
-        "roadmap": { "type": "array" },
-        "today_plan": { "type": "object" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "roadmap": {
+          "type": "array"
+        },
+        "today_plan": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "Mistake": {
@@ -42,12 +108,25 @@
       "description": "Tracking user mistakes for adaptive learning",
       "type": "object",
       "properties": {
-        "subject": { "type": "string" },
-        "chapter": { "type": "string" },
-        "question": { "type": "string" },
-        "userAnswer": { "type": "string" },
-        "correctAnswer": { "type": "string" },
-        "timestamp": { "type": "string", "format": "date-time" }
+        "subject": {
+          "type": "string"
+        },
+        "chapter": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "userAnswer": {
+          "type": "string"
+        },
+        "correctAnswer": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
       }
     },
     "Progress": {
@@ -55,13 +134,27 @@
       "description": "Tracks performance per chapter",
       "type": "object",
       "properties": {
-        "subjectKey": { "type": "string" },
-        "chapterName": { "type": "string" },
-        "bestScore": { "type": "number" },
-        "lastScore": { "type": "number" },
-        "totalOut": { "type": "number" },
-        "attempts": { "type": "number" },
-        "lastDate": { "type": "string" }
+        "subjectKey": {
+          "type": "string"
+        },
+        "chapterName": {
+          "type": "string"
+        },
+        "bestScore": {
+          "type": "number"
+        },
+        "lastScore": {
+          "type": "number"
+        },
+        "totalOut": {
+          "type": "number"
+        },
+        "attempts": {
+          "type": "number"
+        },
+        "lastDate": {
+          "type": "string"
+        }
       }
     },
     "Flashcard": {
@@ -69,100 +162,411 @@
       "description": "AI-generated or user-created study flashcards",
       "type": "object",
       "properties": {
-        "front": { "type": "string" },
-        "back": { "type": "string" },
-        "subject": { "type": "string" },
-        "chapter": { "type": "string" },
-        "tags": { "type": "array" },
-        "nextReview": { "type": "string", "format": "date-time" },
-        "interval": { "type": "number" },
-        "ease": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "front": {
+          "type": "string"
+        },
+        "back": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "chapter": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array"
+        },
+        "nextReview": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "interval": {
+          "type": "number"
+        },
+        "ease": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["front", "back", "subject", "chapter"]
+      "required": [
+        "front",
+        "back",
+        "subject",
+        "chapter"
+      ]
     },
     "ChatMessage": {
       "title": "Chat Message",
       "description": "A single message in the AI Tutor chat",
       "type": "object",
       "properties": {
-        "role": { "type": "string", "enum": ["user", "assistant"] },
-        "content": { "type": "string" },
-        "timestamp": { "type": "string", "format": "date-time" }
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "assistant"
+          ]
+        },
+        "content": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["role", "content", "timestamp"]
+      "required": [
+        "role",
+        "content",
+        "timestamp"
+      ]
     },
     "LeaderboardEntry": {
       "title": "Leaderboard Entry",
       "description": "User ranking registration for class 10 toppers board",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
-        "streakCount": { "type": "number" },
-        "quizzesPassed": { "type": "number" },
-        "avgScore": { "type": "number" },
-        "totalPoints": { "type": "number" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "userId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "photoURL": {
+          "type": "string"
+        },
+        "streakCount": {
+          "type": "number"
+        },
+        "quizzesPassed": {
+          "type": "number"
+        },
+        "avgScore": {
+          "type": "number"
+        },
+        "totalPoints": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "displayName", "streakCount", "quizzesPassed", "avgScore", "totalPoints"]
+      "required": [
+        "userId",
+        "displayName",
+        "streakCount",
+        "quizzesPassed",
+        "avgScore",
+        "totalPoints"
+      ]
     },
     "SyncItem": {
       "title": "Sync Item",
       "description": "Generic key-value storage for client-side state of folders/settings to support automatic cloud synchronization",
       "type": "object",
       "properties": {
-        "value": { "type": "string", "description": "JSON stringified value representation of any storage key" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "The server-recorded update time" }
+        "value": {
+          "type": "string",
+          "description": "JSON stringified value representation of any storage key"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "The server-recorded update time"
+        }
       },
-      "required": ["value"]
+      "required": [
+        "value"
+      ]
     },
     "Feedback": {
       "title": "User Feedback",
       "description": "User-submitted suggestions, bug reports, and features request",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "The custom Firebase UID of the submitting user" },
-        "userEmail": { "type": "string", "description": "The email of the submitting user (optional)" },
-        "category": { "type": "string", "enum": ["feedback", "bug", "feature", "support"], "description": "Type of submittable report" },
-        "message": { "type": "string", "description": "The text feedback message" },
-        "appVersion": { "type": "string", "description": "The current version tag of the client application" },
-        "screenshot": { "type": "string", "description": "Optional highly optimized compressed base64 JPEG screenshot attachment string" },
-        "timestamp": { "type": "string", "format": "date-time", "description": "Record submission server timestamp" }
+        "userId": {
+          "type": "string",
+          "description": "The custom Firebase UID of the submitting user"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "The email of the submitting user (optional)"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "feedback",
+            "bug",
+            "feature",
+            "support"
+          ],
+          "description": "Type of submittable report"
+        },
+        "message": {
+          "type": "string",
+          "description": "The text feedback message"
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "The current version tag of the client application"
+        },
+        "screenshot": {
+          "type": "string",
+          "description": "Optional highly optimized compressed base64 JPEG screenshot attachment string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Record submission server timestamp"
+        }
       },
-      "required": ["userId", "category", "message", "timestamp"]
+      "required": [
+        "userId",
+        "category",
+        "message",
+        "timestamp"
+      ]
     },
     "Lecture": {
       "title": "Uploaded Lecture",
       "description": "Educational lecture uploaded by a Teacher or Owner",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "description": { "type": "string" },
-        "subject": { "type": "string" },
-        "chapter": { "type": "string" },
-        "videoUrl": { "type": "string" },
-        "authorId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "chapter": {
+          "type": "string"
+        },
+        "videoUrl": {
+          "type": "string"
+        },
+        "authorId": {
+          "type": "string"
+        },
+        "authorName": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["title", "description", "subject", "chapter", "authorId", "authorName"]
+      "required": [
+        "title",
+        "description",
+        "subject",
+        "chapter",
+        "authorId",
+        "authorName"
+      ]
     },
     "CustomTest": {
       "title": "Created Test",
       "description": "Custom MCQ test created by a Teacher or Owner",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "subject": { "type": "string" },
-        "chapterName": { "type": "string" },
-        "questions": { "type": "array" },
-        "authorId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "title": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "chapterName": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "array"
+        },
+        "authorId": {
+          "type": "string"
+        },
+        "authorName": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["title", "subject", "chapterName", "questions", "authorId", "authorName"]
+      "required": [
+        "title",
+        "subject",
+        "chapterName",
+        "questions",
+        "authorId",
+        "authorName"
+      ]
+    },
+    "LiveClass": {
+      "title": "Live Class",
+      "description": "Live class scheduled or streaming by a teacher",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string"
+        },
+        "isStreaming": {
+          "type": "boolean"
+        },
+        "teacherId": {
+          "type": "string"
+        },
+        "teacherName": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "isWhiteboardActive": {
+          "type": "boolean"
+        },
+        "whiteboardClearedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "topic",
+        "subject",
+        "time",
+        "isStreaming",
+        "teacherId",
+        "teacherName"
+      ]
+    },
+    "Reaction": {
+      "title": "Live Reaction",
+      "description": "Student reaction during a live class",
+      "type": "object",
+      "properties": {
+        "emoji": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "emoji",
+        "userId",
+        "timestamp"
+      ]
+    },
+    "LiveChatMessage": {
+      "title": "Live Chat Message",
+      "description": "Student or teacher message in live class",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "text",
+        "userId",
+        "userName",
+        "timestamp"
+      ]
+    },
+    "LiveClassPollVote": {
+      "title": "Live Class Poll Vote",
+      "description": "A student's vote for a poll",
+      "type": "object",
+      "properties": {
+        "optionIndex": {
+          "type": "number"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "pollId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "optionIndex",
+        "userId",
+        "timestamp",
+        "pollId"
+      ]
+    },
+    "WhiteboardStroke": {
+      "title": "Whiteboard Stroke",
+      "description": "A single continuous stroke drawn on the whiteboard",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "size": {
+          "type": "number"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "color",
+        "size",
+        "points",
+        "timestamp"
+      ]
     }
   },
   "firestore": {
@@ -209,6 +613,26 @@
     "/customTests/{testId}": {
       "schema": "CustomTest",
       "description": "Mock papers or practice tests constructed by educators"
+    },
+    "/liveClasses/{classId}": {
+      "schema": "LiveClass",
+      "description": "Scheduled and active live classes for students to join"
+    },
+    "/liveClasses/{classId}/reactions/{reactionId}": {
+      "schema": "Reaction",
+      "description": "Real-time floating reactions for live class"
+    },
+    "/liveClasses/{classId}/messages/{messageId}": {
+      "schema": "LiveChatMessage",
+      "description": "Real-time chat messages for live class"
+    },
+    "/liveClasses/{classId}/pollVotes/{userId}": {
+      "schema": "LiveClassPollVote",
+      "description": "Real-time poll votes"
+    },
+    "/liveClasses/{classId}/whiteboardStrokes/{strokeId}": {
+      "schema": "WhiteboardStroke",
+      "description": "Real-time whiteboard strokes"
     }
   }
 }

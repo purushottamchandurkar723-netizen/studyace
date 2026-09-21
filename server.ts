@@ -2,15 +2,20 @@ import path from "path";
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
+
+// Fallback APP_URL initialization if missing
+if (!process.env.APP_URL) {
+  process.env.APP_URL = `http://localhost:3000`;
+}
+
 import { GoogleGenAI, Type } from "@google/genai";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 
 dotenv.config();
 
-async function startServer() {
+
   const app = express();
-  const PORT = 3000;
 
   // Trust proxy for express-rate-limit behind reverse proxy
   app.set("trust proxy", 1);
@@ -51,10 +56,14 @@ async function startServer() {
     params: { model: string; contents: any; config?: any },
     maxRetries = 3
   ) {
-    const modelsToTry = [params.model];
-    if (params.model === "gemini-3.1-flash-lite") {
-      modelsToTry.push("gemini-flash-latest");
-      modelsToTry.push("gemini-3.5-flash");
+    let modelsToTry = [params.model];
+    // Update fallback models for @google/genai SDK
+    if (params.model === "gemini-2.5-flash" || params.model === "gemini-2.0-flash") {
+      modelsToTry = [
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
+        "gemini-1.5-flash"
+      ];
     }
 
     let lastError: any = null;
@@ -582,7 +591,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         parts.push({ text: prompt });
 
         const response = await generateContentWithRetry(ai, {
-          model: "gemini-3.1-flash-lite",
+          model: "gemini-2.0-flash",
           contents: { parts },
         });
 
@@ -703,7 +712,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     try {
       const ai = getGeminiClient();
       const response = await generateContentWithRetry(ai, {
-        model: "gemini-3.1-flash-lite",
+        model: "gemini-2.0-flash",
         contents: `Get the latest 3 important CBSE Class 10 Board Exam (Academic Year 2026-27) official news from cbse.gov.in or reliable news sites. Be specific about the current date: ${new Date().toDateString()}. Only return news relevant to students for the 2026-27 cycle.`,
         config: {
           tools: [{ googleSearch: {} }],
@@ -863,7 +872,7 @@ Return a STRICT JSON object only conforming to the exact schema:
 
       parts.push({ text: evalPrompt });
 
-      const modelName = "gemini-3.1-flash-lite";
+      const modelName = "gemini-2.0-flash";
       let apiResponse;
       let success = false;
 
@@ -1017,13 +1026,12 @@ Return a JSON object:
   
   app.post("/api/generate-planner", async (req, res) => {
     try {
-      const { classLevel, stats, mistakes } = req.body;
+      const { classLevel, stats, mistakes, liveClasses } = req.body;
       const aiClient = getGeminiClient();
       
-      const prompt = `
-You are an expert AI "Boss Agent" and Study Planner for a ${classLevel} student.
-Your job is to analyze the student's recent activity, identify weak areas, incorporate backlog completion, and schedule live classes and practice modules.
-Generate a highly personalized 7-day study plan based on this data.
+      const prompt = `You are an expert AI "Boss Agent" and Study Planner for a ${classLevel} student, inspired by top Indian EdTech platforms like Physics Wallah and Next Topper.
+Your job is to analyze the student's recent activity, identify weak areas, incorporate backlog completion, and schedule focused self-study and practice modules.
+Use psychological learning principles like Spaced Repetition, Active Recall, and the Pomodoro technique.
 
 Student Context & Stats:
 ${JSON.stringify(stats, null, 2)}
@@ -1032,7 +1040,14 @@ Recent Mistakes (Weak Areas to target):
 ${JSON.stringify(mistakes, null, 2)}
 
 Create a personalized weekly timetable. For each day (0 to 6, where 0 is today), provide an array of tasks.
-Task Types allowed: "live", "backlog", "recorded", "practice", "revision", "paper".
+Since we are using a self-paced, student-led study approach, DO NOT include any live lectures, video lectures, or recorded classes. Focus entirely on self-study activities like Notes reading, Question Bank practice, Mock Tests, and revision.
+
+Task Types allowed: 
+- "backlog" (Backlog Express - clearing old pending chapters via Notes and Practice)
+- "practice" (DPP - Daily Practice Problem / Question Bank)
+- "revision" (Spaced Repetition / Weak Area Review / Reading Notes)
+- "paper" (Mock Test / PYQ)
+
 Priority allowed: "high", "medium", "low".
 
 Return a strict JSON object matching this schema:
@@ -1044,24 +1059,22 @@ Return a strict JSON object matching this schema:
       "tasks": [
         {
           "id": "task_1",
-          "type": "live",
+          "type": "practice",
           "subject": "Mathematics",
-          "topic": "Quadratic Equations",
+          "topic": "Quadratic Equations Practice",
           "time": "04:00 PM",
           "duration": "90 mins",
           "priority": "high",
-          "performanceContext": "Live class scheduled"
+          "performanceContext": "Needs intense practice based on recent accuracy"
         }
       ]
     }
-    // ... up to 7 days
   ],
-  "agentFeedback": "A short, motivating paragraph summarizing what the agent noticed about their performance and why it scheduled things this way."
-}
-`;
+  "agentFeedback": "A short, motivating, strict 'Boss-like' paragraph summarizing what you noticed about their performance (praising strengths, pointing out weaknesses like map pointing or maths chapters) and explaining why you scheduled these specific DPPs and Backlog sessions."
+}`;
       
       const apiResponse = await generateContentWithRetry(aiClient, {
-        model: "gemini-3.1-flash-lite",
+        model: "gemini-2.0-flash",
         contents: prompt,
         config: {
           responseMimeType: "application/json",
@@ -1087,24 +1100,35 @@ Return a strict JSON object matching this schema:
     }
   });
 
-  // Vite integration
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
-  }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+if (process.env.VERCEL) {
+  // Export for Vercel Serverless environment
+  // We use module.exports or export default depending on setup
+  // Since package.json is type: module, we can use export default
 }
 
-startServer();
+export default app;
+
+if (!process.env.VERCEL) {
+  // Vite integration and standard server start
+  async function startViteAndListen() {
+    if (process.env.NODE_ENV !== "production") {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distPath = path.join(process.cwd(), "dist");
+      app.use(express.static(distPath));
+      app.get("*", (req, res) => {
+        res.sendFile(path.join(distPath, "index.html"));
+      });
+    }
+    const PORT = 3000;
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  }
+  startViteAndListen();
+}

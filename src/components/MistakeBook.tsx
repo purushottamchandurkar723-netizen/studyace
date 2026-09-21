@@ -64,7 +64,7 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
         querySnapshot.forEach((doc) => {
           const docId = doc.id;
           const parsedId = isNaN(Number(docId)) ? docId : Number(docId);
-          const data = doc.data();
+          const data = (doc.data() as any);
           cloudMistakes.push({
             ...data,
             id: parsedId,
@@ -274,7 +274,7 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
         </button>
         {user && (
           <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100 shadow-3xs">
-            <Cloud className={cn("w-3 h-3Color", syncing && "animate-spin text-emerald-600")} />
+            <Cloud className={cn("w-3 h-3", syncing && "animate-spin text-emerald-600")} />
             {syncing ? 'Cloud Syncing...' : 'Connected Profile'}
           </div>
         )}

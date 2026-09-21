@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageSquare, X, Send, Bot, Sparkles, AlertCircle, RefreshCw } from 'lucide-react';
 import { adjustStudyPlan } from '../services/geminiService';
-import { cn } from '../lib/utils';
+import { cn, loadItem, saveItem } from '../lib/utils';
 
 interface Message {
   role: 'user' | 'ai';
@@ -17,9 +17,19 @@ interface PlannerChatProps {
 
 export default function PlannerChat({ currentPlan, onPlanUpdate, subjectsList }: PlannerChatProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([
-    { role: 'ai', text: 'Hi! I can help you reschedule or adjust your study plan. Just tell me what you need—like "I\'m busy today, move maths to tomorrow" or "Reschedule my uncompleted tasks."' }
-  ]);
+  const [messages, setMessages] = useState<Message[]>(() => {
+    const saved = loadItem<Message[]>('vidypath_planner_chat', null as any);
+    if (saved && Array.isArray(saved)) {
+      return saved;
+    }
+    return [
+      { role: 'ai', text: 'Hi! I can help you reschedule or adjust your study plan. Just tell me what you need—like "I\'m busy today, move maths to tomorrow" or "Reschedule my uncompleted tasks."' }
+    ];
+  });
+
+  useEffect(() => {
+    saveItem('vidypath_planner_chat', messages);
+  }, [messages]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);

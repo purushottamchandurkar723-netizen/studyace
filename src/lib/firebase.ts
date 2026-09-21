@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { getFirestore, doc as fsDoc, collection as fsCollection, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -9,11 +9,9 @@ export const auth = getAuth(app);
 
 // Export all Firestore helpers to guarantee they are bound to the exact same module registry
 export {
-  collection,
   getDocs,
   query,
   writeBatch,
-  doc,
   setDoc,
   updateDoc,
   serverTimestamp,
@@ -48,7 +46,7 @@ async function testConnection() {
       console.error('Firestore Database service is not available during startup');
       return;
     }
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(fsDoc(db, 'test', 'connection'));
     console.log('Firebase connected successfully');
   } catch (error: any) {
     const isPermissionError = error && (
@@ -106,3 +104,22 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
+
+
+export const collection = (...args: any[]) => {
+  if ((window as any).TEST_MODE && args.length >= 2 && typeof args[1] === 'string') {
+    if (args[1] === 'liveClasses' || args[1] === 'content' || args[1] === 'users') {
+      args[1] = 'sandbox_' + args[1];
+    }
+  }
+  return (fsCollection as any)(...args);
+};
+
+export const doc = (...args: any[]) => {
+  if ((window as any).TEST_MODE && args.length >= 2 && typeof args[1] === 'string') {
+    if (args[1] === 'liveClasses' || args[1] === 'content' || args[1] === 'users') {
+      args[1] = 'sandbox_' + args[1];
+    }
+  }
+  return (fsDoc as any)(...args);
+};

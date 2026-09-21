@@ -14,6 +14,8 @@ export interface AppSettings {
   class8Enabled: boolean;
   class9Enabled: boolean;
   class10Enabled: boolean;
+  liveClassesEnabled: boolean;
+  lecturesEnabled: boolean;
   notesEnabled: boolean;
   quizzesEnabled: boolean;
   plannerEnabled: boolean;
@@ -36,6 +38,8 @@ const defaultSettings: AppSettings = {
   class8Enabled: true,
   class9Enabled: true,
   class10Enabled: true,
+  liveClassesEnabled: true,
+  lecturesEnabled: true,
   notesEnabled: true,
   quizzesEnabled: true,
   plannerEnabled: true,

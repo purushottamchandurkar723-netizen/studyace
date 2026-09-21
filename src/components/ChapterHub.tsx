@@ -2197,7 +2197,7 @@ Return ONLY valid JSON (no markdown, no extra text):
                 { id: 'pyqs', label: 'Real PYQs', icon: Award, show: settings.questionBankEnabled },
                 { id: 'questions', label: 'Questions', icon: HelpCircle, show: settings.questionBankEnabled },
                 { id: 'diagrams', label: 'Diagrams', icon: Presentation, show: ['Science', 'Mathematics', 'Social Studies'].includes(sub.label) },
-                { id: 'video', label: 'Video', icon: Video },
+                { id: 'video', label: 'Video', icon: Video, show: settings.lecturesEnabled },
               ].filter(t => t.show === undefined || t.show).map(tab => (
                 <button
                   key={tab.id}

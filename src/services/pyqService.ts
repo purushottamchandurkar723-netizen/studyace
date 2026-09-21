@@ -198,7 +198,7 @@ export const getChapterPYQs = async (subjectKey: string, chapterName: string): P
       const snapshot = await getDocs(qRef);
       const dbPyqs = snapshot.docs.map(docSnapshot => ({
         id: docSnapshot.id,
-        ...docSnapshot.data()
+        ...(docSnapshot.data() as any)
       })) as RealPYQ[];
       
       // Merge unique ones

@@ -193,43 +193,25 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
   const getTodaysScheduleWithBudget = (): { active: PlannerTask[]; packedMins: number; standby: PlannerTask[]; pacingInfo?: string } => {
     const queue: PlannerTask[] = [];
 
-    // --- PRIORITY 0: LIVE ONLINE CLASSES ---
-    subjectsToUse.forEach(([subKey, sub]) => {
-      // Simulate live class logic - only show 1 or 2 live classes per day based on current day
-      if ((currentDay + subKey.length) % 3 === 0) {
-        queue.push({
-          id: `live-${subKey}`,
-          subject: sub.label,
-          subjectKey: subKey,
-          chapter: sub.chapters[0]?.name || "Introduction",
-          topic: `Join LIVE Interactive Session`,
-          type: 'live',
-          durationMins: 45,
-          priorityLabel: 'Urgent (Overdue)',
-          actionLabel: 'Join Live Class Now'
-        });
-      }
-    });
-
     const targetDateStr = loadItem('vidypath_syllabus_target_v1', '2026-11-30');
     const targetDate = new Date(targetDateStr);
     targetDate.setHours(0,0,0,0);
     const today = new Date();
     today.setHours(0,0,0,0);
     const daysLeft = Math.max(1, Math.ceil((targetDate.getTime() - today.getTime()) / (1000 * 3600 * 24)));
-
+    
     let pendingChapters = 0;
     subjectsToUse.forEach(([k, s]) => {
       s.chapters.forEach(c => {
         if (!completedChapters[c.name]) pendingChapters++;
       });
     });
-
+    
     const requiredMins = pendingChapters * 120;
     const availableMins = time * daysLeft;
     const reqChaptersPerDay = pendingChapters / daysLeft;
     const isFallingBehind = requiredMins > availableMins;
-
+    
     let pacingInfo = `Pacing: ${pendingChapters} chapters left for ${daysLeft} days (~${reqChaptersPerDay.toFixed(1)} ch/day).`;
     if (isFallingBehind) {
       pacingInfo += " You are falling behind target pace! Prioritizing new chapters.";
@@ -307,21 +289,21 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
         if (!isFinished) {
           const mastery = calculateChapterMastery(subKey, chName);
           
-          if (!mastery.state.lecture_completed) {
+          if (!mastery.state.notes_completed) {
             queue.push({
-              id: `lecture-${subKey}-${chName}`,
+              id: `notes-${subKey}-${chName}`,
               subject: sub.label,
               subjectKey: subKey,
               chapter: chName,
-              topic: 'Watch topic-wise interactive lecture videos',
+              topic: 'Read Chapter Study Notes',
               type: isFallingBehind ? 'backlog' : 'progress',
               durationMins: 20,
               priorityLabel: isFallingBehind ? 'Urgent (Overdue)' : 'Normal',
-              actionLabel: isFallingBehind ? 'Clear Pending Backlog Lecture' : 'Complete video lecture'
+              actionLabel: isFallingBehind ? 'Clear Pending Notes' : 'Complete chapter notes'
             });
           }
 
-          if (mastery.state.qbank_accuracy < 50 && mastery.state.lecture_completed) {
+          if (mastery.state.qbank_accuracy < 50) {
             queue.push({
               id: `weak-${subKey}-${chName}`,
               subject: sub.label,
@@ -504,7 +486,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
   };
 
   // Completion criteria checklists logic
-  const handleToggleCheckState = (subjectKey: string, chapterName: string, criterion: 'lecture_completed' | 'notes_completed' | 'tricks_completed') => {
+  const handleToggleCheckState = (subjectKey: string, chapterName: string, criterion: 'notes_completed' | 'tricks_completed') => {
     const currentState = getChapterMasteryState(subjectKey, chapterName);
     const newValue = !currentState[criterion];
     
@@ -551,7 +533,7 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
     // 1. Update Chapter Mastery state
     updateChapterMasteryState(subjectKey, chapterName, {
       revisions_count: 0,
-      lecture_completed: true,
+      
       notes_completed: true,
       tricks_completed: true,
       qbank_accuracy: Math.max(getChapterMasteryState(subjectKey, chapterName).qbank_accuracy, 80)
@@ -1193,87 +1175,28 @@ export default function FastTrackPlanner({ navigateTo, showToast }: FastTrackPla
 
                   <div className="space-y-1.5 text-xs pt-1.5">
                     
-                    {/* Item 1: Lecture completed */}
-                    <button
-                      onClick={() => handleToggleCheckState(item.subKey, item.chapter, 'lecture_completed')}
-                      className="w-full text-left font-bold flex items-center gap-2 p-2 hover:bg-surface rounded-xl transition-all border border-transparent hover:border-border cursor-pointer"
-                    >
-                      {mastery.state.lecture_completed ? (
-                        <CheckSquare className="w-4.5 h-4.5 text-orange shrink-0" />
-                      ) : (
-                        <Square className="w-4.5 h-4.5 text-ink3 shrink-0" />
-                      )}
-                      <span className={cn(mastery.state.lecture_completed && "line-through text-ink3 font-medium")}>
-                        Step 1: Board Lecture Video watched
-                      </span>
-                    </button>
-
-                    {/* Item 2: Chapter Notes studied */}
-                    <button
+                    {/* Item 1: Notes completed */}
+                    <div 
                       onClick={() => handleToggleCheckState(item.subKey, item.chapter, 'notes_completed')}
-                      className="w-full text-left font-bold flex items-center gap-2 p-2 hover:bg-surface rounded-xl transition-all border border-transparent hover:border-border cursor-pointer"
+                      className="flex items-center justify-between p-3 border border-border rounded-xl bg-surface hover:bg-surface2 transition-all cursor-pointer group"
                     >
-                      {(mastery.state.notes_completed ?? false) ? (
-                        <CheckSquare className="w-4.5 h-4.5 text-orange shrink-0" />
-                      ) : (
-                        <Square className="w-4.5 h-4.5 text-ink3 shrink-0" />
-                      )}
-                      <span className={cn((mastery.state.notes_completed ?? false) && "line-through text-ink3 font-medium")}>
-                        Step 2: Chapter Smart Study notes read
-                      </span>
-                    </button>
-
-                    {/* Item 3: Tricks memorized */}
-                    <button
-                      onClick={() => handleToggleCheckState(item.subKey, item.chapter, 'tricks_completed')}
-                      className="w-full text-left font-bold flex items-center gap-2 p-2 hover:bg-surface rounded-xl transition-all border border-transparent hover:border-border cursor-pointer"
-                    >
-                      {mastery.state.tricks_completed ? (
-                        <CheckSquare className="w-4.5 h-4.5 text-orange shrink-0" />
-                      ) : (
-                        <Square className="w-4.5 h-4.5 text-ink3 shrink-0" />
-                      )}
-                      <span className={cn(mastery.state.tricks_completed && "line-through text-ink3 font-medium")}>
-                        Step 3: Revision map formulas & tricks memorized
-                      </span>
-                    </button>
-
-                    {/* Item 4: Question Bank accuracy >= 80% */}
-                    <div className="p-2 bg-surface/50 rounded-xl border border-border/60 transition-all space-y-2.5">
-                      <div className="flex items-center justify-between font-bold">
-                        <div className="flex items-center gap-2">
-                          {mastery.state.qbank_accuracy >= 80 ? (
-                            <CheckSquare className="w-4.5 h-4.5 text-orange shrink-0" />
+                      <div className="flex items-center gap-3">
+                        <div className={cn("w-5 h-5 rounded-md border flex items-center justify-center transition-all", mastery.state.notes_completed ? "bg-emerald-500 border-emerald-500 text-white" : "border-border text-transparent group-hover:border-indigo-500")}>
+                          {mastery.state.notes_completed ? (
+                            <Check className="w-3.5 h-3.5" />
                           ) : (
-                            <Square className="w-4.5 h-4.5 text-ink3 shrink-0" />
+                            <div className="w-2 h-2 rounded-full bg-indigo-500 opacity-0 group-hover:opacity-100" />
                           )}
-                          <span className={cn(mastery.state.qbank_accuracy >= 80 && "line-through text-ink3 font-medium")}>
-                            Step 4: Q-Bank Accuracy: {mastery.state.qbank_accuracy}%
-                          </span>
                         </div>
-                        <span className="text-[9px] font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 rounded">{"Target >= 80%"}</span>
+                        <span className={cn(mastery.state.notes_completed && "line-through text-ink3 font-medium")}>
+                          Step 1: Chapter Notes completed
+                        </span>
                       </div>
-                      
-                      {/* Segmented Control for accuracy selections */}
-                      <div className="bg-bg/85 border border-border p-1 rounded-xl flex items-center gap-1">
-                        {[0, 50, 80, 95].map((scoreVal) => (
-                          <button
-                            key={scoreVal}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleUpdateAccuracy(item.subKey, item.chapter, scoreVal);
-                            }}
-                            className={cn(
-                              "flex-1 py-1 text-center font-mono font-bold text-[10px] rounded-lg transition-all cursor-pointer",
-                              mastery.state.qbank_accuracy === scoreVal 
-                                ? "bg-orange hover:bg-orange-dark text-white shadow-3xs" 
-                                : "bg-surface hover:bg-bg text-ink2 border border-border/30"
-                            )}
-                          >
-                            {scoreVal}%
-                          </button>
-                        ))}
-                      </div>
+                      {!mastery.state.notes_completed && (
+                        <div className="hidden group-hover:flex items-center gap-1 text-[10px] uppercase font-black tracking-widest text-indigo-600 bg-indigo-50 px-2 py-1 rounded-md">
+                          Click to Complete
+                        </div>
+                      )}
                     </div>
 
                     {/* Item 5: Quiz accuracy >= 80% */}

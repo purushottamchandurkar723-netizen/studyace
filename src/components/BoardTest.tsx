@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { Screen } from '../App';
 import { fetchBoardQuestions } from '../services/geminiService';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Clock, PenTool, ClipboardCheck, ChevronRight, AlertCircle, Upload, Trash2 } from 'lucide-react';
+import { ArrowLeft, Clock, PenTool, ClipboardCheck, ChevronRight, AlertCircle, Upload, Trash2, CheckCircle2 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
 import { BoardQuestion, TestHistoryItem } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -129,14 +129,23 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
 
   const submitTest = () => {
     setPhase('review');
-    // Save to history
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    
+    // Calculate final scores
+    const total = questions.reduce((s, q) => s + q.marks, 0) || 1;
     const scored = questions.reduce((s, q) => {
-      const ans = answers[q.id] || '';
-      if (q.type === 'mcq') return s + (ans === q.ans ? q.marks : 0);
+      const ans = (answers[q.id] || '').trim();
+      if (q.type === 'mcq') {
+        return s + (ans.toLowerCase() === (q.ans || '').trim().toLowerCase() ? q.marks : 0);
+      }
       const hasImage = !!uploadedImages[q.id];
-      return s + (ans.length > 20 || hasImage ? q.marks : 0); // basic auto-score for subjective
+      if (hasImage || ans.length > 20) return s + q.marks;
+      if (ans.length > 5) return s + Math.max(1, Math.round(q.marks * 0.5));
+      return s;
     }, 0);
-    const total = questions.reduce((s, q) => s + q.marks, 0);
+    
+    const mcqTotal = questions.filter(q => q.type === 'mcq').length;
+    const mcqCorrect = questions.filter(q => q.type === 'mcq' && (answers[q.id] || '').trim().toLowerCase() === (q.ans || '').trim().toLowerCase()).length;
     
     const item: TestHistoryItem = {
       id: Date.now(),
@@ -144,14 +153,15 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
       subject,
       scored,
       total,
-      pct: Math.round((scored/total) * 100),
-      mcqCorrect: 0,
-      mcqTotal: 0,
+      pct: Math.min(100, Math.max(0, Math.round((scored / total) * 100))),
+      mcqCorrect,
+      mcqTotal,
       date: new Date().toLocaleDateString('en-IN')
     };
     
     const history = loadItem<TestHistoryItem[]>('vidypath_test_history_v1', []);
     saveItem('vidypath_test_history_v1', [item, ...history].slice(0, 50));
+    showToast('Assessment submitted! Reviewing your score report.');
   };
 
   const formatTime = (seconds: number) => {
@@ -262,7 +272,15 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
               <Clock className="w-5 h-5" />
               {formatTime(timeLeft)}
             </div>
-            <button onClick={() => { if(confirm('Submit assessment?')) submitTest(); }} className="bg-green-600 text-white px-5 py-2 rounded-xl text-xs font-black uppercase tracking-widest shadow-md active:scale-95 transition-all">Submit</button>
+            <button 
+              type="button"
+              onClick={() => submitTest()} 
+              className="bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-emerald-600/25 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 hover:shadow-lg hover:shadow-emerald-600/35"
+              title="Submit your assessment and view results"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Submit</span>
+            </button>
           </div>
 
           <div className="space-y-12 pb-24">
@@ -376,68 +394,116 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
                 </div>
               </div>
             ))}
+
+            <div className="pt-4 p-6 bg-surface rounded-[32px] border border-border shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div>
+                <h4 className="font-bold text-ink text-base">Finished answering questions?</h4>
+                <p className="text-xs text-ink3">Submit your assessment to calculate your score and review model hints.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => submitTest()}
+                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-emerald-600/25 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Submit Test & View Results
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {phase === 'review' && (
-        <div className="space-y-8 animate-fadeUp">
-          <header className="space-y-4">
-             <button onClick={() => navigateTo('home')} className="flex items-center gap-2 text-ink3 font-bold text-xs uppercase tracking-widest hover:text-orange transition-colors">
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to Home
-            </button>
-            <h2 className="text-3xl font-display tracking-tight text-ink">Test Report</h2>
-          </header>
-          
-          <div className="bg-gradient-to-br from-orange to-[#FF9A3C] p-10 rounded-[40px] text-white text-center shadow-xl space-y-6">
-            <div className="text-[11px] font-black uppercase tracking-[0.3em] opacity-80">Assessment Results</div>
-            <div className="text-8xl font-display leading-none">
-               {Math.round((questions.reduce((s,q) => s + (q.type === 'mcq' ? (answers[q.id] === q.ans ? q.marks : 0) : 0), 0) / questions.reduce((s,q) => s+q.marks, 0)) * 100)}%
-            </div>
-            <div className="space-y-1">
-              <p className="text-lg font-bold">Excellent attempt in {subject}!</p>
-              <p className="text-xs opacity-70">Review the subjective answer hints below to self-evaluate.</p>
-            </div>
-          </div>
+      {phase === 'review' && (() => {
+        const totalMarks = questions.reduce((s, q) => s + q.marks, 0) || 1;
+        const mcqQuestions = questions.filter(q => q.type === 'mcq');
+        const mcqCorrect = mcqQuestions.filter(q => (answers[q.id] || '').trim().toLowerCase() === (q.ans || '').trim().toLowerCase()).length;
+        const earnedMarks = questions.reduce((s, q) => {
+          const ans = (answers[q.id] || '').trim();
+          if (q.type === 'mcq') {
+            return s + (ans.toLowerCase() === (q.ans || '').trim().toLowerCase() ? q.marks : 0);
+          }
+          const hasImage = !!uploadedImages[q.id];
+          if (hasImage || ans.length > 20) return s + q.marks;
+          if (ans.length > 5) return s + Math.max(1, Math.round(q.marks * 0.5));
+          return s;
+        }, 0);
+        const percentage = Math.min(100, Math.max(0, Math.round((earnedMarks / totalMarks) * 100)));
 
-          <div className="space-y-4">
-             {questions.map(q => {
-               const isCorrect = q.type === 'mcq' ? (answers[q.id] === q.ans) : (answers[q.id]?.length > 20);
-               return (
-                <div key={q.id} className="bg-surface p-6 rounded-[32px] border border-border shadow-sm space-y-4">
-                   <div className="flex items-center gap-3">
-                    <div className={cn("px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest", isCorrect ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700')}>
-                      {isCorrect ? 'Matched' : 'Check Hint'}
-                    </div>
-                    <span className="text-[10px] font-bold text-ink3">Q{q.num} · {q.sectionName}</span>
-                   </div>
-                   <p className="text-sm font-bold leading-relaxed">{q.q}</p>
-                   {q.type === 'mcq' ? (
-                     <div className="text-xs font-semibold py-1">
-                      <div className="text-ink2 mb-1">Your answer: <span className={isCorrect ? 'text-green-600' : 'text-red-600'}>{answers[q.id] || 'Skipped'}</span></div>
-                      {!isCorrect && <div className="text-green-600">Correct: {q.ans}</div>}
+        return (
+          <div className="space-y-8 animate-fadeUp">
+            <header className="space-y-4">
+               <button onClick={() => { setPhase('select'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="flex items-center gap-2 text-ink3 font-bold text-xs uppercase tracking-widest hover:text-orange transition-colors cursor-pointer">
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to Tests
+              </button>
+              <h2 className="text-3xl font-display tracking-tight text-ink">Test Report</h2>
+            </header>
+            
+            <div className="bg-gradient-to-br from-orange to-[#FF9A3C] p-8 sm:p-10 rounded-[40px] text-white text-center shadow-xl space-y-6">
+              <div className="text-[11px] font-black uppercase tracking-[0.3em] opacity-80">Assessment Results</div>
+              <div className="text-7xl sm:text-8xl font-display leading-none">
+                 {percentage}%
+              </div>
+              <div className="space-y-1">
+                <p className="text-lg font-bold">
+                  {percentage >= 75 ? `Outstanding attempt in ${subject}!` : percentage >= 40 ? `Good practice in ${subject}!` : `Keep revising ${subject}!`}
+                </p>
+                <p className="text-sm font-semibold opacity-90">
+                  Scored {earnedMarks} out of {totalMarks} Total Marks {mcqQuestions.length > 0 ? `· MCQ: ${mcqCorrect}/${mcqQuestions.length} correct` : ''}
+                </p>
+                <p className="text-xs opacity-75">Review the detailed question analysis and model hints below.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+               {questions.map(q => {
+                 const isCorrect = q.type === 'mcq' 
+                   ? ((answers[q.id] || '').trim().toLowerCase() === (q.ans || '').trim().toLowerCase()) 
+                   : ((answers[q.id] || '').trim().length > 15 || !!uploadedImages[q.id]);
+                 return (
+                  <div key={q.id} className="bg-surface p-6 rounded-[32px] border border-border shadow-sm space-y-4">
+                     <div className="flex items-center gap-3">
+                      <div className={cn("px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest", isCorrect ? 'bg-green-100 text-green-700 dark:bg-green-950/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400')}>
+                        {isCorrect ? 'Awarded' : 'Needs Review'}
+                      </div>
+                      <span className="text-[10px] font-bold text-ink3">Q{q.num} · {q.sectionName} ({q.marks} Mark{q.marks > 1 ? 's' : ''})</span>
                      </div>
-                   ) : (
-                     <div className="space-y-4 pt-2">
-                       <div className="text-xs font-medium text-ink2 leading-relaxed italic bg-surface2 p-4 rounded-xl">Your answer: {answers[q.id] || '(No response typed)'}</div>
-                       <div className="bg-blue-lt border border-blue-100 p-4 rounded-xl text-xs font-bold text-blue-900 leading-relaxed">
-                        <div className="flex items-center gap-1.5 text-blue-600 text-[10px] uppercase mb-1">
-                          <AlertCircle className="w-3 h-3" /> Model Hint
-                        </div>
-                        {q.ans_hint}
+                     <p className="text-sm font-bold leading-relaxed text-ink">{q.q}</p>
+                     {q.type === 'mcq' ? (
+                       <div className="text-xs font-semibold py-1">
+                        <div className="text-ink2 mb-1">Your answer: <span className={isCorrect ? 'text-green-600 font-bold' : 'text-red-600 font-bold'}>{answers[q.id] || 'Skipped'}</span></div>
+                        {!isCorrect && <div className="text-green-600 font-bold">Correct answer: {q.ans}</div>}
                        </div>
-                     </div>
-                   )}
-                </div>
-               );
-             })}
+                     ) : (
+                       <div className="space-y-4 pt-2">
+                         <div className="text-xs font-medium text-ink2 leading-relaxed italic bg-surface2 p-4 rounded-xl">
+                           <span className="text-[10px] font-black uppercase text-ink3 block not-italic mb-1">Your Response:</span>
+                           {answers[q.id] || '(No response typed)'}
+                         </div>
+                         {uploadedImages[q.id] && (
+                           <div className="p-3 bg-surface2 rounded-xl border border-border">
+                             <span className="text-[10px] font-bold text-ink3 uppercase block mb-2">Uploaded Handwritten Sheet:</span>
+                             <img src={uploadedImages[q.id]} alt="Uploaded sheet" className="max-h-48 rounded-lg border border-border object-contain" />
+                           </div>
+                         )}
+                         <div className="bg-blue-lt border border-blue-100 p-4 rounded-xl text-xs font-bold text-blue-900 leading-relaxed">
+                          <div className="flex items-center gap-1.5 text-blue-600 text-[10px] uppercase mb-1">
+                            <AlertCircle className="w-3 h-3" /> Model Hint & Rubric
+                          </div>
+                          {q.ans_hint}
+                         </div>
+                       </div>
+                     )}
+                  </div>
+                 );
+               })}
+            </div>
+            
+            <button onClick={() => { setPhase('select'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="w-full bg-surface hover:bg-surface2 border border-border p-5 rounded-2xl font-bold text-ink transition-all active:scale-[0.98] cursor-pointer">
+              Take Another Test
+            </button>
           </div>
-          
-          <button onClick={() => setPhase('select')} className="w-full bg-surface border border-border p-5 rounded-2xl font-bold text-ink transition-all active:scale-[0.98]">
-            Take Another Test
-          </button>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

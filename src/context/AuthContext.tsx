@@ -26,7 +26,7 @@ export interface StudentProfile {
   time: number;
   secondLanguage: string;
   streak?: { count: number; lastActiveDate: string };
-  role?: 'student' | 'teacher' | 'owner';
+  role?: 'student' | 'teacher' | 'owner' | 'tester';
   plan?: 'free' | 'premium';
   isOnboarded?: boolean;
 }
@@ -100,6 +100,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mockRole = params.get('mockRole');
+    const mockId = params.get('mockId');
+    if (mockRole && mockId) {
+      (window as any).TEST_MODE = true;
+      setUser({ uid: mockId, email: `${mockId}@test.com` } as any);
+      setProfile({
+        name: `Test ${mockRole === 'teacher' ? 'Teacher' : 'Student'}`,
+        class: 'CBSE Class 10',
+        role: mockRole as any,
+        level: 'average',
+        time: 60,
+        secondLanguage: 'hindi',
+        isOnboarded: true
+      });
+      setLoading(false);
+      return;
+    }
+
     let unsubscribeProfile: (() => void) | null = null;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {

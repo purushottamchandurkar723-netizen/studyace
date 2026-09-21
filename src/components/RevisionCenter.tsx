@@ -10,9 +10,11 @@ import {
   Trophy, Flame, Calendar, AlertTriangle, CheckCircle2, Clock, 
   ArrowLeft, BookOpen, Sparkles, Brain, ListChecks, RefreshCw, 
   Play, ArrowRight, History, HelpCircle, Check, Award, Activity, 
-  ChevronRight, AlertCircle, RefreshCcw, Smile
+  ChevronRight, AlertCircle, RefreshCcw, Smile, Video, X
 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
+import { collection, onSnapshot, query, orderBy } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { SUBJECTS } from '../constants';
 import { 
   calculateChapterMastery, 
@@ -82,6 +84,19 @@ export default function RevisionCenter({ navigateTo, showToast }: RevisionCenter
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizScore, setQuizScore] = useState(0);
 
+  const [activeMainTab, setActiveMainTab] = useState<'revision' | 'lectures'>('revision');
+  const [lectures, setLectures] = useState<any[]>([]);
+  const [playingVideo, setPlayingVideo] = useState<string | null>(null);
+
+  useEffect(() => {
+    const q = query(collection(db, 'lectures'), orderBy('createdAt', 'desc'));
+    const unsub = onSnapshot(q, (snapshot) => {
+      setLectures(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any })));
+    }, (error) => {
+      console.error(error);
+    });
+    return () => unsub();
+  }, []);
   // Local mistake records
   const [chapterMistakes, setChapterMistakes] = useState<any[]>([]);
   const [selectedMistakeIndex, setSelectedMistakeIndex] = useState<number>(0);
@@ -391,7 +406,63 @@ export default function RevisionCenter({ navigateTo, showToast }: RevisionCenter
       </div>
 
       <AnimatePresence mode="wait">
-        {!activeRevItem ? (
+        {activeMainTab === 'lectures' ? (
+          <motion.div
+            key="lectures"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -15 }}
+            className="space-y-6 text-left"
+          >
+            <div className="bg-surface border border-border p-6 rounded-2xl shadow-3xs">
+              <h2 className="font-display font-bold text-lg text-ink flex items-center gap-2 mb-4">
+                <Video className="w-5 h-5 text-indigo-500" /> Recorded Live Sessions
+              </h2>
+              {lectures.length === 0 ? (
+                <div className="py-12 text-center text-ink3 text-xs bg-bg rounded-xl border border-border">
+                  No recorded classes available yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {lectures.map(lecture => (
+                    <div key={lecture.id} className="bg-bg border border-border rounded-xl overflow-hidden hover:border-orange-mid/50 transition-colors">
+                      <div className="aspect-video bg-black relative group cursor-pointer" onClick={() => setPlayingVideo(lecture.videoUrl)}>
+                        <img src={`https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&q=80`} alt="thumbnail" className="w-full h-full object-cover opacity-50 group-hover:opacity-70 transition-opacity" />
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <div className="w-12 h-12 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border border-white/40 group-hover:scale-110 transition-transform">
+                            <Play className="w-6 h-6 text-white ml-1" />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-4 space-y-2">
+                        <div className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-indigo-500">
+                          <span className="bg-indigo-50 px-2 py-0.5 rounded">{lecture.subject}</span>
+                          <span className="text-ink3">{new Date(lecture.createdAt?.toDate ? lecture.createdAt.toDate() : lecture.createdAt).toLocaleDateString()}</span>
+                        </div>
+                        <h3 className="font-bold text-sm text-ink">{lecture.title}</h3>
+                        <p className="text-xs text-ink3 line-clamp-2">{lecture.description}</p>
+                        <p className="text-[10px] text-ink2 pt-2 border-t border-border mt-2">By {lecture.authorName}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {playingVideo && (
+              <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm">
+                <div className="w-full max-w-5xl bg-surface rounded-2xl overflow-hidden relative">
+                  <div className="flex justify-end p-2 bg-black">
+                    <button onClick={() => setPlayingVideo(null)} className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-lg">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <video src={playingVideo} controls autoPlay className="w-full aspect-video bg-black" />
+                </div>
+              </div>
+            )}
+          </motion.div>
+        ) : !activeRevItem ? (
           <motion.div
             key="dashboard"
             initial={{ opacity: 0, y: 15 }}
