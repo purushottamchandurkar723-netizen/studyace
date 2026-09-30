@@ -12,6 +12,7 @@ import { cn, loadItem, saveItem } from '../lib/utils';
 import { BoardQuestion, TestHistoryItem } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { recordStudyActivity } from '../lib/streak';
 
 interface BoardTestProps {
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null) => void;
@@ -161,6 +162,7 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
     
     const history = loadItem<TestHistoryItem[]>('vidypath_test_history_v1', []);
     saveItem('vidypath_test_history_v1', [item, ...history].slice(0, 50));
+    recordStudyActivity('test', showToast);
     showToast('Assessment submitted! Reviewing your score report.');
   };
 

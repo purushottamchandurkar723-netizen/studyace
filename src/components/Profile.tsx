@@ -36,12 +36,15 @@ import {
   Info,
   FileText,
   LifeBuoy,
-  Send
+  Send,
+  Zap,
+  FolderOpen
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { loadItem, saveItem } from '../lib/utils';
 import { db, handleFirestoreError, OperationType, doc, setDoc, serverTimestamp } from '../lib/firebase';
 import { getBadgeStatuses, BadgeStatus } from '../utils/badgeHelper';
+import { getStreakStatus } from '../lib/streak';
 
 const ICON_MAP: Record<string, React.ComponentType<any>> = {
   Award: Award,
@@ -303,8 +306,8 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
       });
     }
 
-    const savedStreak = loadItem<any>('vidypath_streak_v1', null);
-    const streakCount = savedStreak?.count || 0;
+    const streakInfo = getStreakStatus();
+    const streakCount = streakInfo.currentCount;
     const computedBadges = getBadgeStatuses(streakCount, records as any);
     setBadges(computedBadges);
   }, []);
@@ -736,6 +739,39 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
       <div className="space-y-3">
         <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ink3 ml-4">Academic Settings</h3>
         <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden">
+          <button 
+             onClick={() => navigateTo('subscription')}
+             className="w-full p-6 flex items-center gap-4 hover:bg-surface2 transition-colors border-b border-border group"
+          >
+            <div className="w-12 h-12 bg-white rounded-2xl border border-border flex items-center justify-center text-orange shadow-sm group-hover:scale-110 transition-transform">
+              <Zap className="w-5 h-5 text-orange" />
+            </div>
+            <div className="flex-1 text-left">
+              <div className="text-sm font-bold flex items-center gap-2">
+                <span>Pass & Access Plan</span>
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-orange/10 text-orange">
+                  {profile?.plan || 'Free'}
+                </span>
+              </div>
+              <p className="text-[10px] text-ink3">Manage Free, Pro, and Infinity subscription</p>
+            </div>
+            <ChevronRight className="w-5 h-5 text-ink3 group-hover:translate-x-1 transition-transform" />
+          </button>
+
+          <button 
+            onClick={() => navigateTo('resources')}
+            className="w-full p-6 flex items-center gap-4 hover:bg-surface2 transition-colors border-b border-border group"
+          >
+            <div className="w-12 h-12 bg-white rounded-2xl border border-border flex items-center justify-center text-blue-500 shadow-sm group-hover:scale-110 transition-transform">
+              <FolderOpen className="w-5 h-5" />
+            </div>
+            <div className="flex-1 text-left">
+              <div className="text-sm font-bold">Organized Resource Library</div>
+              <p className="text-[10px] text-ink3">Browse curriculum folders, topper notes & formula sheets</p>
+            </div>
+            <ChevronRight className="w-5 h-5 text-ink3 group-hover:translate-x-1 transition-transform" />
+          </button>
+
           <button 
             onClick={() => navigateTo('tracker')}
             className="w-full p-6 flex items-center gap-4 hover:bg-surface2 transition-colors border-b border-border group"

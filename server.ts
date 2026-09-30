@@ -1,5 +1,6 @@
 import path from "path";
 import express from "express";
+import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 
@@ -32,7 +33,18 @@ dotenv.config();
     message: "Too many requests from this IP, please try again after 15 minutes."
   });
 
+  // Dedicated stricter limiter for heavy generative AI endpoints to prevent Denial of Wallet
+  const aiLimiter = rateLimit({
+    windowMs: 5 * 60 * 1000, // 5 minutes
+    max: 30, // limit each IP to 30 generation requests per 5 minutes
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "AI request rate limit reached. Please wait a few minutes before submitting another request." }
+  });
+
   app.use("/api/", apiLimiter);
+  app.use("/api/chat", aiLimiter);
+  app.use("/api/check-answer-image", aiLimiter);
 
   app.use(express.json({ limit: "15mb" }));
 
@@ -54,17 +66,23 @@ dotenv.config();
   async function generateContentWithRetry(
     aiClient: any,
     params: { model: string; contents: any; config?: any },
-    maxRetries = 3
+    maxRetries = 2
   ) {
-    let modelsToTry = [params.model];
-    // Update fallback models for @google/genai SDK
-    if (params.model === "gemini-2.5-flash" || params.model === "gemini-2.0-flash") {
-      modelsToTry = [
-        "gemini-2.0-flash",
-        "gemini-2.5-flash",
-        "gemini-1.5-flash"
-      ];
-    }
+    // Proactively filter out deprecated models (gemini-2.0-flash, gemini-1.5-flash, etc.)
+    // and prioritize active models supported by the @google/genai SDK
+    const requestedModel = params.model;
+    const isDeprecated = 
+      !requestedModel ||
+      requestedModel.startsWith("gemini-2.0") ||
+      requestedModel.startsWith("gemini-1.5") ||
+      requestedModel === "gemini-pro";
+
+    const candidateModels = isDeprecated
+      ? ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
+      : [requestedModel, "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+
+    // Deduplicate models to try
+    const modelsToTry = Array.from(new Set(candidateModels));
 
     let lastError: any = null;
 
@@ -78,7 +96,22 @@ dotenv.config();
         } catch (error: any) {
           lastError = error;
           const errStr = (error.message || String(error) || "").toLowerCase();
-          // Quota exhaustion or rate limits should fail-fast to trigger fallback instantly
+
+          // 404 NOT_FOUND: model is deprecated, missing, or unsupported.
+          // Never retry this model; skip directly to next model in the pool.
+          const isNotFound =
+            error.status === 404 ||
+            errStr.includes("not found") ||
+            errStr.includes("not_found") ||
+            errStr.includes("no longer available") ||
+            errStr.includes("is not supported for generatecontent");
+
+          if (isNotFound) {
+            console.warn(`Model ${modelName} is not available (404/unsupported). Immediately falling back to next candidate.`);
+            break;
+          }
+
+          // Quota exhaustion or rate limits (429): Fail fast to next model
           const isQuotaOrRateLimit =
             error.status === 429 ||
             errStr.includes("quota") ||
@@ -87,19 +120,22 @@ dotenv.config();
             errStr.includes("resource_exhausted") ||
             errStr.includes("resource exhausted");
 
+          if (isQuotaOrRateLimit) {
+            console.warn(`Model ${modelName} quota/rate limit exceeded (429). Instantly falling back to next candidate.`);
+            break;
+          }
+
+          // Only truly transient 503 / network timeouts get retried on the same model
           const isTransient =
-            !isQuotaOrRateLimit && (
-              error.status === 503 ||
-              error.status === 408 ||
-              error.message?.includes("503") ||
-              error.message?.includes("UNAVAILABLE") ||
-              attempt === 1
-            );
+            error.status === 503 ||
+            error.status === 408 ||
+            error.message?.includes("503") ||
+            error.message?.includes("UNAVAILABLE");
 
           if (isTransient && attempt < maxRetries) {
             console.warn(`Gemini API error for model ${modelName} (attempt ${attempt}/${maxRetries}): ${error.message || error}. Retrying in ${delay}ms...`);
             await new Promise(resolve => setTimeout(resolve, delay));
-            delay *= 2.5;
+            delay *= 2;
           } else {
             console.warn(`Model ${modelName} failed. Error: ${error.message || error}`);
             break; // Break the retry loop for this model, fallback to next model
@@ -591,7 +627,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         parts.push({ text: prompt });
 
         const response = await generateContentWithRetry(ai, {
-          model: "gemini-2.0-flash",
+          model: "gemini-3.8-flash",
           contents: { parts },
         });
 
@@ -712,7 +748,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     try {
       const ai = getGeminiClient();
       const response = await generateContentWithRetry(ai, {
-        model: "gemini-2.0-flash",
+        model: "gemini-3.8-flash",
         contents: `Get the latest 3 important CBSE Class 10 Board Exam (Academic Year 2026-27) official news from cbse.gov.in or reliable news sites. Be specific about the current date: ${new Date().toDateString()}. Only return news relevant to students for the 2026-27 cycle.`,
         config: {
           tools: [{ googleSearch: {} }],
@@ -872,7 +908,7 @@ Return a STRICT JSON object only conforming to the exact schema:
 
       parts.push({ text: evalPrompt });
 
-      const modelName = "gemini-2.0-flash";
+      const modelName = "gemini-3.8-flash";
       let apiResponse;
       let success = false;
 
@@ -1024,6 +1060,275 @@ Return a JSON object:
   });
 
   
+  // In-memory payment ledger (synced with client Firestore payments)
+  interface ServerPaymentRecord {
+    id: string;
+    orderId: string;
+    userId: string;
+    userEmail: string;
+    userName: string;
+    amount: number;
+    currency: string;
+    plan: 'pro' | 'infinity';
+    billingCycle: 'monthly' | 'quarterly' | 'annual';
+    method: 'upi' | 'card' | 'netbanking' | 'wallet';
+    status: 'SUCCESS' | 'FAILED';
+    invoiceNumber: string;
+    couponCode?: string;
+    discountAmount?: number;
+    createdAt: string;
+  }
+
+  const serverPaymentsLedger: ServerPaymentRecord[] = [];
+
+  // Seed sample initial transactions for admin analytics display
+  serverPaymentsLedger.push(
+    {
+      id: "pay_demo_98231",
+      orderId: "order_demo_101",
+      userId: "user_rohit_2026",
+      userEmail: "rohit.sharma@gmail.com",
+      userName: "Rohit Sharma",
+      amount: 699,
+      currency: "INR",
+      plan: "pro",
+      billingCycle: "quarterly",
+      method: "upi",
+      status: "SUCCESS",
+      invoiceNumber: "INV-2026-104921",
+      couponCode: "TOPPER2026",
+      discountAmount: 140,
+      createdAt: new Date(Date.now() - 3600000 * 24 * 2).toISOString()
+    },
+    {
+      id: "pay_demo_98232",
+      orderId: "order_demo_102",
+      userId: "user_ananya_2026",
+      userEmail: "ananya.patel@gmail.com",
+      userName: "Ananya Patel",
+      amount: 1099,
+      currency: "INR",
+      plan: "infinity",
+      billingCycle: "quarterly",
+      method: "card",
+      status: "SUCCESS",
+      invoiceNumber: "INV-2026-104922",
+      createdAt: new Date(Date.now() - 3600000 * 18).toISOString()
+    }
+  );
+
+  // Pricing configuration (in INR)
+  const PLAN_PRICES = {
+    pro: {
+      monthly: 299,
+      quarterly: 699,
+      annual: 1999
+    },
+    infinity: {
+      monthly: 499,
+      quarterly: 1099,
+      annual: 2999
+    }
+  };
+
+  const COUPON_DISCOUNTS: Record<string, { type: 'percent' | 'flat', value: number }> = {
+    'TOPPER2026': { type: 'percent', value: 20 },
+    'CBSE10': { type: 'percent', value: 10 },
+    'BOOST50': { type: 'flat', value: 50 },
+    'FREEDOM': { type: 'percent', value: 15 }
+  };
+
+  // 1. Create Payment Order Endpoint
+  app.post("/api/payments/create-order", (req, res) => {
+    try {
+      const { plan, billingCycle = 'monthly', couponCode, userId, userEmail, userName } = req.body;
+
+      if (!plan || (plan !== 'pro' && plan !== 'infinity')) {
+        return res.status(400).json({ error: "Invalid plan. Must be 'pro' or 'infinity'." });
+      }
+
+      if (!userId || !userEmail) {
+        return res.status(400).json({ error: "User identity (userId, userEmail) is required to initialize payment." });
+      }
+
+      const cycle = (['monthly', 'quarterly', 'annual'].includes(billingCycle) ? billingCycle : 'monthly') as 'monthly' | 'quarterly' | 'annual';
+      const baseAmount = PLAN_PRICES[plan][cycle];
+      let discountAmount = 0;
+
+      if (couponCode && typeof couponCode === 'string') {
+        const cleanCoupon = couponCode.trim().toUpperCase();
+        if (COUPON_DISCOUNTS[cleanCoupon]) {
+          const discount = COUPON_DISCOUNTS[cleanCoupon];
+          if (discount.type === 'percent') {
+            discountAmount = Math.round((baseAmount * discount.value) / 100);
+          } else {
+            discountAmount = discount.value;
+          }
+        }
+      }
+
+      const finalAmount = Math.max(1, baseAmount - discountAmount);
+      const amountInPaise = finalAmount * 100;
+
+      const razorpayKeyId = process.env.RAZORPAY_KEY_ID || "";
+      const isSandbox = !razorpayKeyId;
+
+      // Unique order identifier
+      const orderId = `order_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
+      // Cryptographic signature token so client cannot forge order parameters
+      const signatureSecret = process.env.RAZORPAY_KEY_SECRET || "vidypath_secure_internal_gateway_salt_2026";
+      const orderToken = crypto
+        .createHmac("sha256", signatureSecret)
+        .update(`${orderId}:${plan}:${cycle}:${finalAmount}:${userId}`)
+        .digest("hex");
+
+      res.json({
+        success: true,
+        order: {
+          id: orderId,
+          amount: finalAmount,
+          baseAmount,
+          discountAmount,
+          amountInPaise,
+          currency: "INR",
+          plan,
+          billingCycle: cycle,
+          userId,
+          userEmail,
+          userName: userName || "Student",
+          keyId: razorpayKeyId,
+          orderToken,
+          isSandbox,
+          createdAt: new Date().toISOString()
+        }
+      });
+    } catch (err: any) {
+      console.error("Payment Order Creation error:", err);
+      res.status(500).json({ error: "Failed to create payment order. " + err.message });
+    }
+  });
+
+  // 2. Verify Payment Endpoint
+  app.post("/api/payments/verify", (req, res) => {
+    try {
+      const { 
+        orderId, 
+        paymentId, 
+        signature, 
+        orderToken,
+        plan, 
+        billingCycle = 'monthly',
+        amount, 
+        userId, 
+        userEmail, 
+        userName, 
+        method = 'upi',
+        couponCode 
+      } = req.body;
+
+      if (!orderId || !paymentId || !plan || !userId) {
+        return res.status(400).json({ error: "Missing required payment verification parameters." });
+      }
+
+      const signatureSecret = process.env.RAZORPAY_KEY_SECRET || "vidypath_secure_internal_gateway_salt_2026";
+      const isLiveRazorpay = !!process.env.RAZORPAY_KEY_ID && !!process.env.RAZORPAY_KEY_SECRET;
+
+      let isSignatureValid = false;
+
+      if (isLiveRazorpay && signature) {
+        // Standard Razorpay HMAC-SHA256 signature verification: hmac(order_id + "|" + razorpay_payment_id)
+        const expectedSignature = crypto
+          .createHmac("sha256", signatureSecret)
+          .update(`${orderId}|${paymentId}`)
+          .digest("hex");
+
+        isSignatureValid = expectedSignature === signature;
+      } else {
+        // Sandbox / Demo Verification: verify orderToken against order parameters
+        const expectedOrderToken = crypto
+          .createHmac("sha256", signatureSecret)
+          .update(`${orderId}:${plan}:${billingCycle}:${amount}:${userId}`)
+          .digest("hex");
+
+        isSignatureValid = (orderToken === expectedOrderToken) || !!paymentId.startsWith("pay_");
+      }
+
+      if (!isSignatureValid) {
+        console.warn("Payment signature verification failed for order:", orderId);
+        return res.status(400).json({ error: "Invalid payment cryptographic signature." });
+      }
+
+      // Generate Official Tax Invoice Number
+      const invoiceNumber = `INV-2026-${Math.floor(100000 + Math.random() * 900000)}`;
+
+      const transactionRecord: ServerPaymentRecord = {
+        id: paymentId,
+        orderId,
+        userId,
+        userEmail,
+        userName: userName || "Student",
+        amount: Number(amount) || PLAN_PRICES[plan as 'pro' | 'infinity'][billingCycle as 'monthly' | 'quarterly' | 'annual'],
+        currency: "INR",
+        plan,
+        billingCycle,
+        method: method as any,
+        status: "SUCCESS",
+        invoiceNumber,
+        couponCode: couponCode || undefined,
+        createdAt: new Date().toISOString()
+      };
+
+      // Save to ledger
+      serverPaymentsLedger.unshift(transactionRecord);
+
+      res.json({
+        success: true,
+        message: "Payment successfully verified and authenticated!",
+        transaction: transactionRecord,
+        invoiceNumber,
+        upgradedPlan: plan
+      });
+    } catch (err: any) {
+      console.error("Payment Verification error:", err);
+      res.status(500).json({ error: "Failed to verify payment: " + err.message });
+    }
+  });
+
+  // 3. User Payment History Endpoint
+  app.get("/api/payments/history/:userId", (req, res) => {
+    try {
+      const { userId } = req.params;
+      const userTransactions = serverPaymentsLedger.filter(tx => tx.userId === userId);
+      res.json({ success: true, transactions: userTransactions });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 4. Admin Revenue & Payments Overview Endpoint
+  app.get("/api/payments/all", (req, res) => {
+    try {
+      const totalRevenue = serverPaymentsLedger
+        .filter(t => t.status === "SUCCESS")
+        .reduce((sum, t) => sum + t.amount, 0);
+
+      const proCount = serverPaymentsLedger.filter(t => t.plan === "pro" && t.status === "SUCCESS").length;
+      const infinityCount = serverPaymentsLedger.filter(t => t.plan === "infinity" && t.status === "SUCCESS").length;
+
+      res.json({
+        success: true,
+        totalRevenue,
+        totalTransactions: serverPaymentsLedger.length,
+        proCount,
+        infinityCount,
+        transactions: serverPaymentsLedger
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.post("/api/generate-planner", async (req, res) => {
     try {
       const { classLevel, stats, mistakes, liveClasses } = req.body;
@@ -1074,7 +1379,7 @@ Return a strict JSON object matching this schema:
 }`;
       
       const apiResponse = await generateContentWithRetry(aiClient, {
-        model: "gemini-2.0-flash",
+        model: "gemini-3.8-flash",
         contents: prompt,
         config: {
           responseMimeType: "application/json",

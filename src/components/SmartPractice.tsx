@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn, isAnswerCorrect, loadItem } from '../lib/utils';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { recordStudyActivity } from '../lib/streak';
 
 interface PracticeProps {
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null) => void;
@@ -118,6 +119,7 @@ export default function SmartPractice({ navigateTo, showToast }: PracticeProps) 
     
     if (isCorrect) setScore(prev => ({ ...prev, correct: prev.correct + 1 }));
     setSections(s);
+    recordStudyActivity('practice', showToast);
   };
 
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });

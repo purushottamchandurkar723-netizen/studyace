@@ -42,7 +42,11 @@ import TesterDashboard from './components/TesterDashboard';
 import TeacherDashboard from './components/TeacherDashboard';
 
 import Subscription from './components/Subscription';
+import ResourceLibrary from './components/ResourceLibrary';
 import VersionCheck from './components/VersionCheck';
+import NotificationPanel from './components/NotificationPanel';
+import { subscribeToNotifications } from './services/notificationService';
+import { AppNotification } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { VersionProvider } from './context/VersionContext';
@@ -69,7 +73,8 @@ export type Screen =
   | 'exam-readiness'
   | 'admin-dashboard'
   | 'teacher-dashboard'
-  | 'subscription';
+  | 'subscription'
+  | 'resources';
 
 function AppInner() {
   const { user, profile, loading, isAuthModalOpen, setAuthModalOpen, selectedClass, setSelectedClass, updateProfileCustom } = useAuth();
@@ -94,6 +99,19 @@ function AppInner() {
 
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
+
+  // Notifications State & Real-time Listener
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
+  const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToNotifications(user?.uid, (notifs, unread) => {
+      setNotifications(notifs);
+      setUnreadNotificationsCount(unread);
+    });
+    return () => unsubscribe();
+  }, [user?.uid]);
 
   const navigateTo = (
     s: Screen, 
@@ -145,6 +163,8 @@ function AppInner() {
         theme={theme} 
         toggleTheme={toggleTheme} 
         navigateTo={navigateTo} 
+        unreadNotificationsCount={unreadNotificationsCount}
+        onOpenNotifications={() => setIsNotificationPanelOpen(true)}
       />
 
       <main className="flex-1 overflow-x-hidden">
@@ -236,6 +256,9 @@ function AppInner() {
             {screen === 'subscription' && (
               <Subscription navigateTo={navigateTo} showToast={showToast} />
             )}
+            {screen === 'resources' && (
+              <ResourceLibrary navigateTo={navigateTo} showToast={showToast} />
+            )}
             {screen === 'teacher-dashboard' && (
               <TeacherDashboard navigateTo={navigateTo} showToast={showToast} />
             )}
@@ -245,6 +268,15 @@ function AppInner() {
 
       <Toast message={toastMsg} />
       <BottomNav currentScreen={screen} navigateTo={navigateTo} />
+
+      <NotificationPanel 
+        isOpen={isNotificationPanelOpen}
+        onClose={() => setIsNotificationPanelOpen(false)}
+        notifications={notifications}
+        unreadCount={unreadNotificationsCount}
+        navigateTo={navigateTo}
+        showToast={showToast}
+      />
 
       {isAuthModalOpen && (
         <AuthModal onClose={() => setAuthModalOpen(false)} />

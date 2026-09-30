@@ -16,6 +16,7 @@ import { db, OperationType, handleFirestoreError, doc, setDoc, serverTimestamp }
 import Markdown from 'react-markdown';
 import { getBadgeStatuses } from '../utils/badgeHelper';
 import { recordEvent } from '../services/analytics';
+import { recordStudyActivity } from '../lib/streak';
 
 interface QuizProps {
   subjectKey: string;
@@ -212,6 +213,7 @@ ${langInstr}`;
     };
     setResults(finalResults);
     saveProgress(finalResults);
+    recordStudyActivity('quiz', showToast);
     navigateTo('results');
   };
 

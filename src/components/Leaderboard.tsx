@@ -22,6 +22,7 @@ import {
 } from '../lib/firebase';
 import { loadItem, saveItem, cn } from '../lib/utils';
 import { ProgressRecord } from '../types';
+import { getStreakStatus } from '../lib/streak';
 import { 
   Trophy, 
   Flame, 
@@ -164,8 +165,8 @@ export default function Leaderboard({ navigateTo, showToast }: LeaderboardProps)
 
   // Calculate local user stats derived from current storage
   useEffect(() => {
-    const savedStreak = loadItem<any>('vidypath_streak_v1', null);
-    const streakCount = savedStreak?.count || 0;
+    const streakInfo = getStreakStatus();
+    const streakCount = streakInfo.currentCount;
     
     const allProg = loadItem<Record<string, ProgressRecord>>('vidypath_progress_v4', {});
     const records = Object.values(allProg);

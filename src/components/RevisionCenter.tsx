@@ -22,6 +22,7 @@ import {
   getChapterMasteryState 
 } from '../utils/masteryHelper';
 import { recordEvent } from '../services/analytics';
+import { recordStudyActivity } from '../lib/streak';
 import { 
   fetchQuestionsFromAI, 
   fetchStudyGuideForChapter, 
@@ -371,7 +372,8 @@ export default function RevisionCenter({ navigateTo, showToast }: RevisionCenter
       setRevisedDays(prev => [...prev, currentDay]);
     }
 
-    showToast(`🎉 Spaced Revision completed for "${chapterName}"! Streak updated!`);
+    recordStudyActivity('quiz', showToast);
+    showToast(`🎉 Spaced Revision completed for "${chapterName}"!`);
     setActiveRevItem(null);
   };
 

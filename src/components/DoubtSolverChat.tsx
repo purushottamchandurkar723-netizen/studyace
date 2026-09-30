@@ -15,6 +15,8 @@ interface DoubtSolverChatProps {
   showToast: (msg: string) => void;
   height?: string;
   className?: string;
+  initialQuery?: string;
+  onQueryConsumed?: () => void;
 }
 
 function parseTutorMarkdown(text: string) {
@@ -65,7 +67,7 @@ function parseInlineMarkdown(text: string) {
   });
 }
 
-export default function DoubtSolverChat({ showToast, height = "520px", className }: DoubtSolverChatProps) {
+export default function DoubtSolverChat({ showToast, height = "520px", className, initialQuery, onQueryConsumed }: DoubtSolverChatProps) {
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -73,6 +75,15 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
   const [showChips, setShowChips] = useState(true);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const quickChips = ["Explain standard deviation", "What is photosynthesis?", "Pythagorean theorem formula", "Important dates in History"];
+
+  useEffect(() => {
+    if (initialQuery && initialQuery.trim()) {
+      setInput(initialQuery);
+      if (onQueryConsumed) {
+        onQueryConsumed();
+      }
+    }
+  }, [initialQuery]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });

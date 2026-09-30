@@ -567,9 +567,105 @@
         "points",
         "timestamp"
       ]
+    },
+    "ResourceFolder": {
+      "title": "Resource Folder",
+      "description": "Folders organized by subject and chapter for study materials",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "color": { "type": "string" },
+        "icon": { "type": "string" },
+        "parentFolderId": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["name", "subject", "chapter"]
+    },
+    "ResourceItem": {
+      "title": "Resource Item",
+      "description": "Study files, notes, worksheets, and videos categorized by subject, chapter, and tier (free, pro, infinity)",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string" },
+        "fileFormat": { "type": "string" },
+        "url": { "type": "string" },
+        "content": { "type": "string" },
+        "folderId": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "accessTier": { "type": "string", "enum": ["free", "pro", "infinity"] },
+        "fileSize": { "type": "string" },
+        "pages": { "type": "number" },
+        "tags": { "type": "array" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["title", "type", "url", "subject", "chapter", "accessTier"]
+    },
+    "Payment": {
+      "title": "Payment Record",
+      "description": "Cryptographically verified student plan subscription payments and tax invoices",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "orderId": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "plan": { "type": "string", "enum": ["pro", "infinity"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "quarterly", "annual"] },
+        "method": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUCCESS", "PENDING", "FAILED"] },
+        "invoiceNumber": { "type": "string" },
+        "couponCode": { "type": "string" },
+        "discountAmount": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "orderId", "paymentId", "amount", "plan", "status", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "App Notification",
+      "description": "System and administrator broadcasts, exam date sheet updates, study reminders",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["announcement", "exam", "reminder", "update", "streak"] },
+        "targetAudience": { "type": "string", "enum": ["all", "class10", "pro", "infinity"] },
+        "actionUrl": { "type": "string" },
+        "actionLabel": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["title", "message", "senderName", "createdAt"]
     }
   },
   "firestore": {
+    "/notifications/{notificationId}": {
+      "schema": "AppNotification",
+      "description": "Announcements, administrative updates, and recorded student alerts"
+    },
+    "/payments/{paymentId}": {
+      "schema": "Payment",
+      "description": "Verified subscription purchase records and invoices"
+    },
+    "/resourceFolders/{folderId}": {
+      "schema": "ResourceFolder",
+      "description": "Folders for organizing files by subject and chapter"
+    },
+    "/resources/{resourceId}": {
+      "schema": "ResourceItem",
+      "description": "Curated files, notes, worksheets, and videos with tier permissions"
+    },
     "/feedbacks/{feedbackId}": {
       "schema": "Feedback",
       "description": "Direct feedback pipeline to product admins and logs"

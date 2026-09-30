@@ -1,70 +1,127 @@
-import React, { useState } from 'react';
-import { ShieldCheck, Zap, ArrowRight, ArrowLeft, Check } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { 
+  ShieldCheck, 
+  Zap, 
+  Crown, 
+  ArrowRight, 
+  ArrowLeft, 
+  Check, 
+  Unlock, 
+  Lock, 
+  BookOpen, 
+  Sparkles,
+  Award,
+  Download,
+  FileText,
+  CreditCard
+} from 'lucide-react';
+import { useAuth, getUserTier } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { ResourceTier, BillingCycle, PaymentTransaction } from '../types';
+import { cn } from '../lib/utils';
+import PaymentModal from './PaymentModal';
+import { getUserPaymentHistory, printTaxInvoice } from '../services/paymentService';
 
 export default function Subscription({ navigateTo, showToast }: { navigateTo: (s: any) => void; showToast: (msg: string) => void }) {
-  const { profile, updateProfileCustom, setAuthModalOpen } = useAuth();
+  const { user, profile, updateProfileCustom, setAuthModalOpen } = useAuth();
   const { settings } = useSettings();
-  const [selectedBilling, setSelectedBilling] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
+  const [selectedBilling, setSelectedBilling] = useState<BillingCycle>('monthly');
   const [isUpgrading, setIsUpgrading] = useState(false);
 
-  const currentPlan = profile?.role === 'owner' ? 'owner access' : (profile?.plan || 'free');
-  const isPremium = profile?.plan === 'premium' || profile?.role === 'owner';
+  // Payment Modal state
+  const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+  const [targetPaymentTier, setTargetPaymentTier] = useState<ResourceTier>('pro');
+  const [userInvoices, setUserInvoices] = useState<PaymentTransaction[]>([]);
+  const [isLoadingInvoices, setIsLoadingInvoices] = useState(false);
 
-  const billingOptions: { id: 'monthly' | 'quarterly' | 'annual', label: string, badge?: string }[] = [
+  const userTier = getUserTier(profile);
+  const currentPlan = profile?.role === 'owner' ? 'owner access' : (profile?.plan || 'free');
+
+  const billingOptions: { id: BillingCycle, label: string, badge?: string }[] = [
     { id: 'monthly', label: 'Monthly' },
     { id: 'quarterly', label: 'Quarterly', badge: 'Save 20%' },
     { id: 'annual', label: 'Annual', badge: 'Save 40%' }
   ];
 
-  const handleUpgrade = async () => {
-    if (!profile) {
+  useEffect(() => {
+    if (user?.uid) {
+      loadInvoices();
+    }
+  }, [user?.uid]);
+
+  const loadInvoices = async () => {
+    if (!user?.uid) return;
+    setIsLoadingInvoices(true);
+    try {
+      const history = await getUserPaymentHistory(user.uid);
+      setUserInvoices(history);
+    } catch (_) {}
+    finally {
+      setIsLoadingInvoices(false);
+    }
+  };
+
+  const handlePlanSelect = async (targetTier: ResourceTier) => {
+    if (!user || !profile) {
       setAuthModalOpen(true);
       return;
     }
     
-    setIsUpgrading(true);
-    try {
-      await updateProfileCustom({ plan: 'premium' });
-      showToast('🎉 Successfully upgraded to Premium!');
-      setTimeout(() => navigateTo('home'), 1500);
-    } catch (e: any) {
-      showToast(e.message || 'Failed to upgrade. Please try again.');
-    } finally {
-      setIsUpgrading(false);
+    if (targetTier === 'free') {
+      setIsUpgrading(true);
+      try {
+        await updateProfileCustom({ plan: 'free' });
+        showToast('Switched to Free Scholar tier');
+      } catch (e: any) {
+        showToast(e.message || 'Failed to update plan');
+      } finally {
+        setIsUpgrading(false);
+      }
+      return;
     }
+
+    // Pro or Infinity requires payment gateway checkout
+    setTargetPaymentTier(targetTier);
+    setIsPaymentOpen(true);
   };
 
   return (
-    <div className="max-w-[780px] mx-auto px-4 py-8 pb-32 space-y-8 animate-fadeIn">
+    <div className="max-w-[940px] mx-auto px-4 py-8 pb-32 space-y-8 animate-fadeIn text-left">
       <div className="flex items-center gap-3">
         <button 
           onClick={() => navigateTo('home')}
-          className="w-10 h-10 bg-surface rounded-full flex items-center justify-center border border-border shadow-sm text-ink2 hover:text-ink hover:bg-surface2 transition-all"
+          className="w-10 h-10 bg-surface rounded-full flex items-center justify-center border border-border shadow-xs text-ink2 hover:text-ink hover:bg-surface2 transition-all cursor-pointer"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div>
-          <h1 className="text-2xl font-display font-black text-ink">Upgrade to Premium</h1>
-          <p className="text-xs text-ink3 font-medium mt-1">Unlock VidyaGuru, smart mock tests and infinite practice capability.</p>
+          <h1 className="text-2xl font-display font-black text-ink">Subscription Plans & Passes</h1>
+          <p className="text-xs text-ink3 font-medium mt-0.5">
+            Choose your academic learning pass. All plans include full NCERT syllabus tracking.
+          </p>
         </div>
       </div>
 
-      <div className="bg-surface rounded-[40px] border border-border shadow-xl p-8 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl -ml-24 -mt-24 pointer-events-none"></div>
-
+      <div className="bg-surface rounded-[40px] border border-border shadow-xl p-6 sm:p-8 relative overflow-hidden">
         <div className="flex flex-col sm:flex-row justify-between items-start gap-4 z-10 relative">
           <div className="space-y-1">
             <span className="text-[10px] font-black uppercase tracking-[0.15em] text-ink3">Current Plan</span>
             <div className="flex items-center gap-2">
-              <span className={`text-xl font-bold font-display capitalize ${isPremium ? 'text-emerald-500' : 'text-slate-500'}`}>
+              <span className="text-xl font-bold font-display capitalize text-orange">
                 {currentPlan}
               </span>
-              {isPremium && (
-                <ShieldCheck className="w-5 h-5 text-emerald-500" />
-              )}
+              <ShieldCheck className="w-5 h-5 text-orange" />
             </div>
+            {profile?.planExpiresAt && (
+              <span className="text-[11px] text-ink3 block">
+                Valid until {new Date(profile.planExpiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </span>
+            )}
           </div>
           
           <div className="bg-surface2 p-1 rounded-2xl flex max-w-[280px]">
@@ -72,7 +129,7 @@ export default function Subscription({ navigateTo, showToast }: { navigateTo: (s
               <button
                 key={option.id}
                 onClick={() => setSelectedBilling(option.id)}
-                className={`flex-1 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all relative ${
+                className={`flex-1 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all relative cursor-pointer ${
                   selectedBilling === option.id 
                     ? 'bg-surface shadow-md shadow-black/5 text-ink' 
                     : 'text-ink3 hover:text-ink2'
@@ -89,77 +146,231 @@ export default function Subscription({ navigateTo, showToast }: { navigateTo: (s
           </div>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
-          <div className="p-6 rounded-[28px] border border-border bg-surface2/50 opacity-80 cursor-not-allowed">
-            <h3 className="text-xl font-bold font-display text-slate-500">Free Plan</h3>
-            <p className="text-xs text-ink3 mt-1">Basic syllabus access</p>
-            <div className="mt-4 pt-4 border-t border-border">
-              <ul className="space-y-3">
-                <li className="flex items-start gap-2 text-sm text-slate-500">
-                  <Check className="w-4 h-4 mt-0.5" />
-                  <span>Access to chapters</span>
-                </li>
-                <li className="flex items-start gap-2 text-sm text-slate-500">
-                  <Check className="w-4 h-4 mt-0.5" />
-                  <span>Basic Path Planner</span>
-                </li>
-                <li className="flex items-start gap-2 text-sm text-ink3/40 line-through">
-                  <Check className="w-4 h-4 mt-0.5" />
-                  <span>Smart AI Practice Sessions</span>
-                </li>
-                <li className="flex items-start gap-2 text-sm text-ink3/40 line-through">
-                  <Check className="w-4 h-4 mt-0.5" />
-                  <span>Custom Board Exams Mock Tests</span>
-                </li>
-              </ul>
-            </div>
-          </div>
+        {/* 3-Tier Comparison Grid */}
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5 relative z-10">
+          
+          {/* 1. FREE PLAN */}
+          <div className={cn(
+            "p-6 rounded-[28px] border flex flex-col justify-between transition-all",
+            userTier === 'free' 
+              ? "border-emerald-500/50 bg-emerald-500/5 shadow-xs" 
+              : "border-border bg-surface2/40"
+          )}>
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 block">Standard Tier</span>
+                <h3 className="text-xl font-bold font-display text-ink">Free Scholar</h3>
+                <div className="text-2xl font-black text-ink font-display mt-2">
+                  ₹0 <span className="text-xs font-normal text-ink3">/ lifetime</span>
+                </div>
+              </div>
 
-          <div className="p-6 bg-gradient-to-br from-emerald-500/10 to-teal-500/5 rounded-[28px] border border-emerald-500/30 relative">
-            <div className="absolute -top-3 left-4 bg-emerald-500 text-white text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-widest shadow-md">
-              Recommended
-            </div>
-            
-            <h3 className="text-xl font-bold font-display text-emerald-600 mt-2">Premium Pass</h3>
-            <div className="flex items-baseline gap-1 mt-1 text-emerald-600">
-              <span className="text-3xl font-black">
-                {selectedBilling === 'monthly' ? `₹${settings.subscriptionMonthlyPrice}` : selectedBilling === 'quarterly' ? `₹${settings.subscriptionQuarterlyPrice}` : `₹${settings.subscriptionAnnualPrice}`}
-              </span>
-              <span className="text-xs">/{selectedBilling}</span>
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-emerald-500/20">
-              <ul className="space-y-3">
-                <li className="flex items-center gap-2 text-sm text-ink2 font-medium">
-                  <Zap className="w-4 h-4 text-emerald-500" />
-                  <span>Unlimited VidyaGuru Assistance</span>
-                </li>
-                <li className="flex items-center gap-2 text-sm text-ink2 font-medium">
-                  <Zap className="w-4 h-4 text-emerald-500" />
-                  <span>Smart AI Practice Sessions</span>
-                </li>
-                <li className="flex items-center gap-2 text-sm text-ink2 font-medium">
-                  <Zap className="w-4 h-4 text-emerald-500" />
-                  <span>Custom Mock Tests & Papers</span>
-                </li>
-                <li className="flex items-center gap-2 text-sm text-ink2 font-medium">
-                  <Zap className="w-4 h-4 text-emerald-500" />
-                  <span>Interactive Explanations</span>
-                </li>
-              </ul>
+              <div className="pt-3 border-t border-border">
+                <ul className="space-y-2.5 text-xs text-ink2">
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Free Curriculum Resources & Chapter Syllabus</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Basic Adaptive Path Planner</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Standard Chapter Practice MCQs</span>
+                  </li>
+                  <li className="flex items-start gap-2 text-ink3/40 line-through">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>Pro Curated Resources & Formulas</span>
+                  </li>
+                  <li className="flex items-start gap-2 text-ink3/40 line-through">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>Infinity VIP 2026 Predicted Leaks</span>
+                  </li>
+                </ul>
+              </div>
             </div>
 
-            <button 
-              onClick={handleUpgrade}
-              disabled={isPremium}
-              className="mt-8 w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all text-center hover:scale-[1.01] active:scale-[0.98] cursor-pointer shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+            <button
+              onClick={() => handlePlanSelect('free')}
+              disabled={userTier === 'free' || isUpgrading}
+              className="mt-6 w-full py-3 bg-surface2 hover:bg-surface3 text-ink rounded-xl text-[10px] font-black uppercase tracking-wider transition-all text-center border border-border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isPremium ? 'Currently Active' : 'Upgrade to Premium'}
-              <ArrowRight className="w-4 h-4" />
+              {userTier === 'free' ? 'Current Plan' : 'Select Free'}
             </button>
           </div>
+
+          {/* 2. PRO PLAN */}
+          <div className={cn(
+            "p-6 rounded-[28px] border flex flex-col justify-between transition-all relative",
+            userTier === 'pro' 
+              ? "border-blue-500 bg-blue-500/10 shadow-lg shadow-blue-500/10" 
+              : "border-blue-500/30 bg-blue-500/5 hover:border-blue-500/60"
+          )}>
+            <div className="absolute -top-3 left-6 bg-blue-600 text-white text-[9px] font-black px-3 py-1 rounded-full uppercase tracking-wider shadow-xs">
+              Popular Choice
+            </div>
+
+            <div className="space-y-4 pt-1">
+              <div className="space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-blue-600 block">Curated Materials</span>
+                <h3 className="text-xl font-bold font-display text-blue-700 dark:text-blue-400">Pro Pass</h3>
+                <div className="text-2xl font-black text-blue-700 dark:text-blue-400 font-display mt-2">
+                  {selectedBilling === 'monthly' ? `₹${settings.subscriptionMonthlyPrice || 299}` : selectedBilling === 'quarterly' ? `₹${settings.subscriptionQuarterlyPrice || 699}` : `₹${settings.subscriptionAnnualPrice || 1999}`}
+                  <span className="text-xs font-normal text-ink3"> /{selectedBilling}</span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-border">
+                <ul className="space-y-2.5 text-xs text-ink2">
+                  <li className="flex items-start gap-2 font-medium">
+                    <Zap className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <span>Access All <strong>Pro Tier Resources</strong></span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Zap className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <span>Top 50 Most Repeated Board Equations</span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Zap className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <span>NCERT Exemplar Theorem Proof Dossiers</span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Zap className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <span>Unlimited VidyaGuru AI Doubt Clearing</span>
+                  </li>
+                  <li className="flex items-start gap-2 text-ink3/40 line-through">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>Infinity VIP 2026 Predicted Leaks</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <button
+              onClick={() => handlePlanSelect('pro')}
+              disabled={userTier === 'pro' || isUpgrading}
+              className="mt-6 w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all text-center shadow-md shadow-blue-600/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>{userTier === 'pro' ? 'Current Active Plan' : 'Pay & Upgrade to Pro'}</span>
+            </button>
+          </div>
+
+          {/* 3. INFINITY VIP PLAN */}
+          <div className={cn(
+            "p-6 rounded-[28px] border flex flex-col justify-between transition-all relative overflow-hidden",
+            userTier === 'infinity' 
+              ? "border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/10" 
+              : "border-purple-500/40 bg-gradient-to-br from-purple-500/10 via-pink-500/5 to-surface hover:border-purple-500"
+          )}>
+            <div className="absolute -top-3 left-6 bg-gradient-to-r from-purple-600 to-pink-600 text-white text-[9px] font-black px-3 py-1 rounded-full uppercase tracking-wider shadow-xs">
+              Ultimate VIP
+            </div>
+
+            <div className="space-y-4 pt-1">
+              <div className="space-y-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-purple-600 block">Rank Booster</span>
+                <h3 className="text-xl font-bold font-display text-purple-700 dark:text-purple-400">Infinity VIP</h3>
+                <div className="text-2xl font-black text-purple-700 dark:text-purple-400 font-display mt-2">
+                  {selectedBilling === 'monthly' ? `₹${(settings.subscriptionMonthlyPrice || 299) + 200}` : selectedBilling === 'quarterly' ? `₹${(settings.subscriptionQuarterlyPrice || 699) + 400}` : `₹${(settings.subscriptionAnnualPrice || 1999) + 1000}`}
+                  <span className="text-xs font-normal text-ink3"> /{selectedBilling}</span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-border">
+                <ul className="space-y-2.5 text-xs text-ink2">
+                  <li className="flex items-start gap-2 font-bold text-purple-800 dark:text-purple-300">
+                    <Crown className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                    <span>Everything in Free & Pro Included</span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Crown className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                    <span>Exclusive <strong>Infinity VIP Resources</strong></span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Crown className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                    <span>CBSE 2026 Predicted Board Paper Question Bank</span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Crown className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                    <span>AIR 1 Topper Handwritten Copies & Marking Schemes</span>
+                  </li>
+                  <li className="flex items-start gap-2 font-medium">
+                    <Crown className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                    <span>HOTS Olympiad & Masterclass Video Breakdown</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <button
+              onClick={() => handlePlanSelect('infinity')}
+              disabled={userTier === 'infinity' || isUpgrading}
+              className="mt-6 w-full py-3 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all text-center shadow-md shadow-purple-600/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>{userTier === 'infinity' ? 'Current Active VIP' : 'Pay & Activate Infinity VIP'}</span>
+            </button>
+          </div>
+
         </div>
       </div>
+
+      {/* Tax Invoices & Receipt Ledger */}
+      {userInvoices.length > 0 && (
+        <div className="bg-surface rounded-[32px] border border-border p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <FileText className="w-5 h-5 text-orange" />
+              <h3 className="text-base font-bold text-ink">Payment Invoices & Receipts</h3>
+            </div>
+            <span className="text-xs text-ink3">{userInvoices.length} transactions</span>
+          </div>
+
+          <div className="divide-y divide-border">
+            {userInvoices.map((inv) => (
+              <div key={inv.id} className="py-3 flex items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-ink font-mono">{inv.invoiceNumber}</span>
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 bg-emerald-500/10 text-emerald-600 rounded-full">
+                      {inv.status}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-ink3 mt-0.5">
+                    {inv.plan.toUpperCase()} Plan • {inv.billingCycle} • {new Date(inv.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-bold text-ink">₹{inv.amount}</span>
+                  <button
+                    onClick={() => printTaxInvoice(inv)}
+                    className="p-2 bg-surface2 hover:bg-surface3 text-ink2 hover:text-ink rounded-xl border border-border cursor-pointer transition-all flex items-center gap-1.5 text-xs font-semibold"
+                    title="Download Tax Invoice"
+                  >
+                    <Download className="w-4 h-4 text-orange" />
+                    <span className="hidden sm:inline">Receipt</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Payment Gateway Drawer / Modal */}
+      <PaymentModal
+        isOpen={isPaymentOpen}
+        onClose={() => setIsPaymentOpen(false)}
+        targetPlan={targetPaymentTier}
+        billingCycle={selectedBilling}
+        showToast={showToast}
+        onPaymentSuccess={() => {
+          loadInvoices();
+        }}
+      />
     </div>
   );
 }

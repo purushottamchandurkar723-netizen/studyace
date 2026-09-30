@@ -9,7 +9,8 @@ import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, BookOpen, Zap, HelpCircle, GraduationCap, Video, Play, ChevronRight, CheckCircle, Brain, Eye, EyeOff, RefreshCw, ListFilter, Target, Presentation, Upload, Image as ImageIcon, Camera, Info, Save, Award, Plus, Trash2, Calendar, ArrowUpRight, Sparkles, Check, X, Calculator, FileSpreadsheet, Compass, Paintbrush, Palette } from 'lucide-react';
+import { ArrowLeft, BookOpen, Zap, HelpCircle, GraduationCap, Video, Play, ChevronRight, CheckCircle, Brain, Eye, EyeOff, RefreshCw, ListFilter, Target, Presentation, Upload, Image as ImageIcon, Camera, Info, Save, Award, Plus, Trash2, Calendar, ArrowUpRight, Sparkles, Check, X, Calculator, FileSpreadsheet, Compass, Paintbrush, Palette, FolderOpen } from 'lucide-react';
+import ChapterResourcesTab from './ChapterResourcesTab';
 import Markdown from 'react-markdown';
 import { cn, loadItem, saveItem } from '../lib/utils';
 import { getAIResponse, fetchTopicsForChapter, fetchDiagramQuestions, evaluateDiagramImage, fetchInteractiveDiagrams, fetchQBankHint, evaluateQBankAnswer, evaluateQBankAnswerWithImage, fetchQBankSimilarQuestion, fetchFormulasForChapter, fetchStudyGuideForChapter } from '../services/geminiService';
@@ -17,6 +18,7 @@ import { getChapterPYQs, addRealPYQ, deleteRealPYQ, RealPYQ } from '../services/
 import { getYouTubeRecommendation, getPreferredTeacher, setPreferredTeacher, POPULAR_TEACHERS, getChapterVideos, getSavedVideoNotes, saveSavedVideoNotes, YouTubeVideoItem } from '../lib/videoUtils';
 import { compressImage } from '../utils/imageCompressor';
 import { recordEvent } from '../services/analytics';
+import { recordStudyActivity } from '../lib/streak';
 
 interface ChapterHubProps {
   subjectKey: string;
@@ -27,7 +29,7 @@ interface ChapterHubProps {
   showToast: (msg: string) => void;
 }
 
-type Tab = 'ainotes' | 'tricks' | 'questions' | 'video' | 'diagrams' | 'pyqs' | 'formulas' | 'studyguide';
+type Tab = 'ainotes' | 'tricks' | 'questions' | 'video' | 'diagrams' | 'pyqs' | 'formulas' | 'studyguide' | 'resources';
 type DiagramMode = 'interactive' | 'practice';
 type DetailLevel = 'concise' | 'balanced' | 'detailed';
 type Difficulty = 'basic' | 'standard' | 'advanced';
@@ -480,8 +482,9 @@ function QBankQuestionCard({
         uploadedImage
       );
       setEvaluation(res);
-      // Log Question Bank attempt
+      // Log Question Bank attempt and record streak activity
       recordEvent('qbank_attempt', 'Question Bank Practice', subjectKey, chapterName);
+      recordStudyActivity('qbank', showToast);
     } catch (error) {
       console.error(error);
       showToast('Evaluation failed. Please try again.');
@@ -494,8 +497,9 @@ function QBankQuestionCard({
     if (!selectedMcq) return;
     setMcqChecked(true);
     
-    // Log MCQ practice attempt
+    // Log MCQ practice attempt and record streak activity
     recordEvent('qbank_attempt', 'Question Bank MCQ', subjectKey, chapterName);
+    recordStudyActivity('qbank', showToast);
 
     const cleanCorrect = q.answer?.trim() || "";
     const cleanSelected = selectedMcq.trim();
@@ -1176,6 +1180,21 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
       setSelectedCh(sub.chapters[chapterIndex].name);
     }
   }, [chapterIndex, sub]);
+
+  useEffect(() => {
+    if (selectedCh && sub) {
+      const chIdx = sub.chapters.findIndex(c => c.name === selectedCh);
+      saveItem('vidypath_last_studied', {
+        subjectKey,
+        subjectLabel: sub.label,
+        chapterName: selectedCh,
+        chapterIndex: chIdx >= 0 ? chIdx : 0,
+        icon: sub.icon,
+        color: sub.color,
+        timestamp: Date.now(),
+      });
+    }
+  }, [selectedCh, subjectKey, sub]);
 
   useEffect(() => {
     if (initialTab && ['ainotes', 'tricks', 'questions', 'video', 'diagrams', 'pyqs', 'formulas', 'studyguide'].includes(initialTab)) {
@@ -2190,6 +2209,7 @@ Return ONLY valid JSON (no markdown, no extra text):
             {/* Tabs */}
             <div className="flex gap-2 p-1.5 bg-surface2 border border-border rounded-[24px] overflow-x-auto no-scrollbar shadow-inner">
               {[
+                { id: 'resources', label: 'Study Resources', icon: FolderOpen },
                 { id: 'ainotes', label: 'Smart Notes', icon: Brain, show: settings.notesEnabled },
                 { id: 'studyguide', label: 'Study Guide', icon: Compass },
                 { id: 'formulas', label: 'Formula Sheet', icon: Calculator },
@@ -2459,6 +2479,15 @@ Return ONLY valid JSON (no markdown, no extra text):
                   </div>
                 ) : (
                   <>
+                    {activeTab === 'resources' && (
+                      <ChapterResourcesTab
+                        subjectKey={subjectKey}
+                        subjectLabel={sub.label}
+                        chapterName={selectedCh}
+                        navigateTo={navigateTo}
+                        showToast={showToast}
+                      />
+                    )}
                     {activeTab === 'studyguide' && (
                   <div className="space-y-6 animate-fadeUp text-left">
                     {/* Header */}

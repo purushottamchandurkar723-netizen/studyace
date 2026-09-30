@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Screen } from '../App';
-import { Sun, Moon, BarChart2, BookOpen, PenTool, LayoutGrid, Calendar, FileText, CheckCircle2, FlaskConical, User, LogOut, LogIn, Cloud, CloudOff, ClipboardList, Trophy, Lightbulb, Award, ShieldCheck } from 'lucide-react';
+import { Sun, Moon, BarChart2, BookOpen, PenTool, LayoutGrid, Calendar, FileText, CheckCircle2, FlaskConical, User, LogOut, LogIn, Cloud, CloudOff, ClipboardList, Trophy, Lightbulb, Award, ShieldCheck, FolderOpen, Bell } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { cn } from '../lib/utils';
@@ -14,9 +14,11 @@ interface NavProps {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null, topic?: string | null) => void;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
 }
 
-export default function Nav({ theme, toggleTheme, navigateTo }: NavProps) {
+export default function Nav({ theme, toggleTheme, navigateTo, unreadNotificationsCount = 0, onOpenNotifications }: NavProps) {
   const { user, profile, setAuthModalOpen, logout, selectedClass, setSelectedClass } = useAuth();
   const { settings } = useSettings();
 
@@ -34,6 +36,7 @@ export default function Nav({ theme, toggleTheme, navigateTo }: NavProps) {
         <div className="hidden lg:flex items-center gap-1 ml-4 border-l border-border pl-4">
           {[
             { id: 'ai-tools' as Screen, label: 'AI Tools', icon: FlaskConical },
+            { id: 'resources' as Screen, label: 'Resources', icon: FolderOpen },
             { id: 'tracker' as Screen, label: 'Progress', icon: BarChart2 },
             { id: 'mastery-dashboard' as Screen, label: 'Mastery', icon: Award },
             { id: 'leaderboard' as Screen, label: 'Leaderboard', icon: Trophy },
@@ -78,9 +81,23 @@ export default function Nav({ theme, toggleTheme, navigateTo }: NavProps) {
 
         <button 
           onClick={toggleTheme}
-          className="w-9 h-9 flex items-center justify-center rounded-xl border border-border text-ink2 hover:border-orange hover:bg-orange-lt transition-colors"
+          className="w-9 h-9 flex items-center justify-center rounded-xl border border-border text-ink2 hover:border-orange hover:bg-orange-lt transition-colors cursor-pointer"
         >
           {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+        </button>
+
+        {/* Notifications Icon Button */}
+        <button
+          onClick={onOpenNotifications}
+          className="w-9 h-9 relative flex items-center justify-center rounded-xl border border-border text-ink2 hover:border-orange hover:bg-orange-lt hover:text-orange transition-colors cursor-pointer"
+          title="Notifications & Announcements"
+        >
+          <Bell className="w-4 h-4" />
+          {unreadNotificationsCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-orange text-white text-[9px] font-black rounded-full flex items-center justify-center shadow-xs border-2 border-surface animate-scaleUp">
+              {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+            </span>
+          )}
         </button>
 
         {user ? (

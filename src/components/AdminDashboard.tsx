@@ -12,8 +12,11 @@ import {
   CheckCircle2, AlertTriangle, ShieldCheck, Database, RefreshCw, 
   Flame, BookOpen, Clock, Activity, Settings, TrendingUp, Info,
   Mail, Sparkles, Image as ImageIcon, Eye, X, Plus, Trash, Check, 
-  UserCheck, GraduationCap, ShieldAlert, Award, Download, Server
+  UserCheck, GraduationCap, ShieldAlert, Award, Download, Server, FolderOpen, CreditCard
 } from 'lucide-react';
+import AdminResourceManager from './AdminResourceManager';
+import { getAdminPaymentsOverview, printTaxInvoice } from '../services/paymentService';
+import { cn } from '../lib/utils';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, PieChart as RechartsPieChart, Pie, Cell, BarChart as RechartsBarChart, Bar, Legend } from 'recharts';
 import { getRealAnalytics, getSimulatedAnalytics, isUserAdmin, AnalyticsEvent } from '../services/analytics';
 import { useAuth } from '../context/AuthContext';
@@ -136,6 +139,28 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
   const [feedbacks, setFeedbacks] = useState<any[]>([]);
   const [fetchingFeedbacks, setFetchingFeedbacks] = useState(false);
   const [selectedScreenshotUrl, setSelectedScreenshotUrl] = useState<string | null>(null);
+
+  // Revenue & Payments states (Owner panel)
+  const [paymentOverview, setPaymentOverview] = useState<{
+    totalRevenue: number;
+    totalTransactions: number;
+    proCount: number;
+    infinityCount: number;
+    transactions: any[];
+  } | null>(null);
+  const [loadingPayments, setLoadingPayments] = useState(false);
+
+  const loadAdminPayments = async () => {
+    setLoadingPayments(true);
+    try {
+      const data = await getAdminPaymentsOverview();
+      setPaymentOverview(data);
+    } catch (e: any) {
+      console.warn('Failed to load admin payments:', e.message);
+    } finally {
+      setLoadingPayments(false);
+    }
+  };
 
   // Lecture form states (Teacher Panel)
   const [lectureTitle, setLectureTitle] = useState<string>('');
@@ -711,11 +736,44 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
               <ShieldAlert className="w-4 h-4" />
               Content Moderation
             </button>
+            <button
+              onClick={() => setActiveTab('resources')}
+              className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                activeTab === 'resources'
+                  ? 'border-orange text-orange font-bold'
+                  : 'border-transparent text-ink3 hover:text-ink'
+              }`}
+            >
+              <FolderOpen className="w-4 h-4" />
+              Resource Manager
+            </button>
+            <button
+              onClick={() => { setActiveTab('payments'); loadAdminPayments(); }}
+              className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                activeTab === 'payments'
+                  ? 'border-orange text-orange font-bold'
+                  : 'border-transparent text-ink3 hover:text-ink'
+              }`}
+            >
+              <CreditCard className="w-4 h-4" />
+              Revenue & Subscriptions
+            </button>
           </>
         )}
 
         {userRole === 'teacher' && (
           <>
+            <button
+              onClick={() => setActiveTab('resources')}
+              className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                activeTab === 'resources'
+                  ? 'border-orange text-orange font-bold'
+                  : 'border-transparent text-ink3 hover:text-ink'
+              }`}
+            >
+              <FolderOpen className="w-4 h-4" />
+              Resource Manager
+            </button>
             <button
               onClick={() => setActiveTab('upload-lecture')}
               className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
@@ -2260,6 +2318,152 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
 
           </div>
         </div>
+      )}
+
+      {/* ======================= REVENUE & SUBSCRIPTIONS TAB ======================= */}
+      {activeTab === 'payments' && (
+        <div className="space-y-6 text-left animate-fadeIn">
+          {/* Top Metrics Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-surface p-5 rounded-2xl border border-border shadow-xs space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-ink3">Total Collections</span>
+              <div className="text-2xl font-black font-display text-emerald-600">
+                ₹{paymentOverview?.totalRevenue?.toLocaleString('en-IN') || 0}
+              </div>
+              <span className="text-[11px] text-ink3 block">100% verified gateway transactions</span>
+            </div>
+
+            <div className="bg-surface p-5 rounded-2xl border border-border shadow-xs space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-ink3">Pro Scholars</span>
+              <div className="text-2xl font-black font-display text-blue-600">
+                {paymentOverview?.proCount || 0}
+              </div>
+              <span className="text-[11px] text-ink3 block">Active Pro Pass Subscribers</span>
+            </div>
+
+            <div className="bg-surface p-5 rounded-2xl border border-border shadow-xs space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-ink3">Infinity VIP Scholars</span>
+              <div className="text-2xl font-black font-display text-purple-600">
+                {paymentOverview?.infinityCount || 0}
+              </div>
+              <span className="text-[11px] text-ink3 block">Active Infinity VIP Subscribers</span>
+            </div>
+
+            <div className="bg-surface p-5 rounded-2xl border border-border shadow-xs space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-ink3">Total Transactions</span>
+              <div className="text-2xl font-black font-display text-ink">
+                {paymentOverview?.totalTransactions || 0}
+              </div>
+              <span className="text-[11px] text-ink3 block">Invoices generated</span>
+            </div>
+          </div>
+
+          {/* Transactions Ledger */}
+          <div className="bg-surface rounded-2xl border border-border overflow-hidden shadow-xs">
+            <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between bg-surface2/30">
+              <div>
+                <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-orange" />
+                  <span>Subscription Transaction Ledger</span>
+                </h3>
+                <p className="text-xs text-ink3 mt-0.5">
+                  Real-time payments received via UPI, RuPay, Cards, and NetBanking
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={loadAdminPayments}
+                disabled={loadingPayments}
+                className="px-3 py-1.5 bg-surface hover:bg-surface2 border border-border rounded-xl text-xs font-bold text-ink2 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={cn("w-3.5 h-3.5", loadingPayments && "animate-spin")} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-surface2/60 text-ink3 uppercase font-black tracking-wider text-[10px] border-b border-border">
+                  <tr>
+                    <th className="p-3.5 pl-5">Invoice / Date</th>
+                    <th className="p-3.5">Student</th>
+                    <th className="p-3.5">Tier & Cycle</th>
+                    <th className="p-3.5">Method</th>
+                    <th className="p-3.5">Amount</th>
+                    <th className="p-3.5">Status</th>
+                    <th className="p-3.5 pr-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {(!paymentOverview || paymentOverview.transactions.length === 0) ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-ink3">
+                        No transactions recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    paymentOverview.transactions.map((tx: any) => (
+                      <tr key={tx.id} className="hover:bg-surface2/40 transition-colors">
+                        <td className="p-3.5 pl-5">
+                          <div className="font-mono font-bold text-ink">{tx.invoiceNumber}</div>
+                          <div className="text-[10px] text-ink3">
+                            {new Date(tx.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </div>
+                        </td>
+                        <td className="p-3.5">
+                          <div className="font-bold text-ink">{tx.userName}</div>
+                          <div className="text-[10px] text-ink3">{tx.userEmail}</div>
+                        </td>
+                        <td className="p-3.5">
+                          <span className={cn(
+                            "px-2 py-0.5 rounded-full text-[10px] font-black uppercase",
+                            tx.plan === 'infinity' ? "bg-purple-500/10 text-purple-600" : "bg-blue-500/10 text-blue-600"
+                          )}>
+                            {tx.plan}
+                          </span>
+                          <span className="text-[10px] text-ink3 capitalize block mt-0.5">{tx.billingCycle}</span>
+                        </td>
+                        <td className="p-3.5">
+                          <span className="uppercase font-mono text-[11px] font-medium text-ink2 bg-surface2 px-2 py-0.5 rounded-md border border-border">
+                            {tx.method}
+                          </span>
+                        </td>
+                        <td className="p-3.5">
+                          <div className="font-bold font-display text-ink">₹{tx.amount}</div>
+                          {tx.discountAmount > 0 && (
+                            <div className="text-[9px] text-emerald-600">Saved ₹{tx.discountAmount}</div>
+                          )}
+                        </td>
+                        <td className="p-3.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                            {tx.status}
+                          </span>
+                        </td>
+                        <td className="p-3.5 pr-5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => printTaxInvoice(tx)}
+                            className="p-1.5 bg-surface2 hover:bg-surface3 text-ink2 hover:text-ink rounded-lg border border-border cursor-pointer transition-all inline-flex items-center gap-1 text-[11px] font-semibold"
+                            title="Download/Print Tax Invoice"
+                          >
+                            <Download className="w-3.5 h-3.5 text-orange" />
+                            <span>Invoice</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================= RESOURCE MANAGER TAB ======================= */}
+      {activeTab === 'resources' && (
+        <AdminResourceManager showToast={showToast} />
       )}
 
       {/* RENDER MODAL VIEW ZOOMED IN FEEDBACK SCREENSHOT */}

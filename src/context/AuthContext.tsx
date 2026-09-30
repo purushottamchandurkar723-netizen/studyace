@@ -16,6 +16,7 @@ import {
 } from '../lib/firebase';
 import type { User } from '../lib/firebase';
 import { pushGuestToCloud, pullCloudSync } from '../services/cloudSync';
+import type { ResourceTier } from '../types';
 
 export interface StudentProfile {
   name: string;
@@ -27,8 +28,26 @@ export interface StudentProfile {
   secondLanguage: string;
   streak?: { count: number; lastActiveDate: string };
   role?: 'student' | 'teacher' | 'owner' | 'tester';
-  plan?: 'free' | 'premium';
+  plan?: 'free' | 'premium' | 'pro' | 'infinity';
+  lastPaymentId?: string;
+  billingCycle?: 'monthly' | 'quarterly' | 'annual';
+  planExpiresAt?: string;
   isOnboarded?: boolean;
+}
+
+export function getUserTier(profile: StudentProfile | null): ResourceTier {
+  if (!profile) return 'free';
+  if (profile.role === 'owner' || profile.role === 'teacher') return 'infinity';
+  if (profile.plan === 'infinity') return 'infinity';
+  if (profile.plan === 'pro' || profile.plan === 'premium') return 'pro';
+  return 'free';
+}
+
+export function canAccessResource(userTier: ResourceTier, requiredTier: ResourceTier): boolean {
+  if (requiredTier === 'free') return true;
+  if (requiredTier === 'pro') return userTier === 'pro' || userTier === 'infinity';
+  if (requiredTier === 'infinity') return userTier === 'infinity';
+  return true;
 }
 
 export const OWNER_EMAILS = [
