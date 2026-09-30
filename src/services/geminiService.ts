@@ -46,10 +46,14 @@ CRITICAL STYLE & FORMATTING RULES:
     }
 
     const data = await response.json();
-    return data.text || '';
+    if (typeof data.text !== 'string' || !data.text.trim()) {
+      throw new Error('The AI returned an empty response. Please try again.');
+    }
+
+    return data.text;
   } catch (error: any) {
     console.error('AI Request failed:', error.message || error);
-    throw new Error(error.message || 'AI request failed. Please check your internet connection or API keys.');
+    throw new Error(error.message || 'AI request failed. Please try again.');
   }
 }
 
@@ -672,4 +676,3 @@ Return ONLY a valid JSON object of structural schema:
     return null;
   }
 }
-
