@@ -17,9 +17,9 @@ async function startServer() {
   app.use(express.json({ limit: "15mb" }));
 
   function getGeminiClient() {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      throw new Error("GEMINI_API_KEY environment variable is required");
+      throw new Error("MY_GEMINI_API_KEY environment variable is required");
     }
     return new GoogleGenAI({
       apiKey,
@@ -550,7 +550,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         parts.push({ text: prompt });
 
         const response = await generateContentWithRetry(ai, {
-          model: "gemini-3.5-flash",
+model: "gemini-2.5-flash",
           contents: { parts },
         });
 
@@ -620,7 +620,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
 
     // Gemini check (Server side for logging purpose, but actual calls might be client side)
     results.gemini = { 
-      status: process.env.GEMINI_API_KEY ? 'configured' : 'missing',
+      status: (process.env.MY_GEMINI_API_KEY || process.env.GEMINI_API_KEY) ? 'configured' : 'missing',
       note: 'Primary: Client-side Proxy'
     };
 
