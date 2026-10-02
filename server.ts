@@ -164,7 +164,8 @@ dotenv.config();
 
     let lastError: any = null;
 
-    for (const apiKey of keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const apiKey = keys[i];
       for (const modelName of groqCandidateModels) {
         try {
           const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -184,18 +185,16 @@ dotenv.config();
           const data: any = await response.json();
 
           if (response.status === 404 || data.error?.code === 'model_not_found') {
-            // Model not available on this endpoint, try next candidate model
             continue;
           }
 
           if (response.status === 429) {
-            console.warn(`Groq Key ${apiKey.slice(0, 8)}... rate limited on ${modelName}. Trying next...`);
+            console.warn(`Groq Key #${i + 1} rate limited on ${modelName}. Trying next key...`);
             break; // Switch to next API key
           }
 
           if (!response.ok) {
-            console.error('Groq Error Data:', JSON.stringify(data, null, 2));
-            const errMsg = data.error?.message || data.message || (typeof data.error === 'string' ? data.error : null) || `Groq API error: ${response.status}`;
+            const errMsg = data.error?.message || data.message || `Groq API error: ${response.status}`;
             throw new Error(errMsg);
           }
 
@@ -206,7 +205,7 @@ dotenv.config();
           }
         } catch (error: any) {
           lastError = error;
-          console.warn(`Groq Key/Model (${modelName}) failed: ${error.message}`);
+          console.warn(`Groq Key #${i + 1} with model (${modelName}) failed: ${error.message}`);
           continue;
         }
       }
@@ -603,21 +602,27 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
   // API Routes
   app.post("/api/chat", async (req, res) => {
     const { prompt, image } = req.body;
-    if (!prompt || typeof prompt !== "string") return res.status(400).json({ error: "Valid prompt string is required" });
-    if (prompt.length > 50000) return res.status(400).json({ error: "Prompt exceeds maximum allowed length" });
-    if (image && typeof image !== "string") return res.status(400).json({ error: "Image must be a base64 string" });
+    
+    // Strict input validation returning consistent 4xx errors
+    if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
+      return res.status(400).json({ error: "A valid non-empty question or prompt string is required." });
+    }
+    if (prompt.length > 50000) {
+      return res.status(400).json({ error: "Prompt exceeds maximum allowed length of 50,000 characters." });
+    }
+    if (image !== undefined && image !== null && typeof image !== "string") {
+      return res.status(400).json({ error: "Image parameter must be a base64 encoded string." });
+    }
 
-    console.log('--- AI Request Start ---');
     const errors: string[] = [];
 
     // 1. Try Gemini (Primary)
     if (process.env.GEMINI_API_KEY) {
       try {
-        console.log('Attempting Gemini...');
         const ai = getGeminiClient();
         const parts: any[] = [];
 
-        if (image) {
+        if (image && typeof image === "string") {
           let contentType = "image/png";
           let base64Data = image;
 
@@ -649,16 +654,16 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         });
 
         if (response && response.text) {
-          console.log('Gemini Success');
-          return res.json({ text: response.text });
+          return res.status(200).json({ text: response.text });
         }
       } catch (error: any) {
-        console.warn('Gemini failed, trying fallback:', error.message || error);
-        errors.push(`Gemini: ${error.message || error}`);
+        const errMsg = error.message || String(error);
+        console.warn('Gemini request attempt failed:', errMsg);
+        errors.push(`Gemini: ${errMsg}`);
       }
     }
 
-    // 2. Try Groq (Fallback) - Only for text requests since standard Groq model here is text-only
+    // 2. Try Groq (Fallback) - Only for text requests since standard Groq model is text-only
     const groqKeys = Object.keys(process.env)
       .filter(k => k.startsWith('GROQ_API_KEY'))
       .map(k => process.env[k])
@@ -666,54 +671,36 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
 
     if (groqKeys.length > 0 && !image) {
       try {
-        console.log('Attempting Groq...');
         const text = await getGroqResponse(prompt);
         if (text) {
-          console.log('Groq Success');
-          return res.json({ text });
+          return res.status(200).json({ text });
         }
       } catch (error: any) {
-        console.warn('Groq failed:', error.message);
-        errors.push(`Groq: ${error.message}`);
+        const errMsg = error.message || String(error);
+        console.warn('Groq fallback attempt failed:', errMsg);
+        errors.push(`Groq: ${errMsg}`);
       }
     }
 
-    console.log('--- All Backend AI Providers Failed ---');
-    console.error('Backend Failures:', errors);
+    console.error('All AI providers failed or are unconfigured. Errors:', errors);
 
-    // If both Gemini and Groq were attempted and failed, or if no API keys were configured,
-    // do not completely hide the real error. Return a clear diagnostic error or fallback with warning headers.
+    // If both Gemini and Groq were attempted and failed, or if no API keys are set
     if (!process.env.GEMINI_API_KEY && groqKeys.length === 0) {
       return res.status(503).json({
-        error: "No AI API keys configured. Please set GEMINI_API_KEY or GROQ_API_KEY in your server environment variables.",
-        details: errors
+        error: "AI service is unconfigured. Please ensure GEMINI_API_KEY is configured in your server environment."
       });
     }
 
-    // If an image was submitted and Gemini failed, Groq cannot handle vision, so return the explicit vision error
     if (image && !process.env.GEMINI_API_KEY) {
       return res.status(503).json({
-        error: "Image analysis requires GEMINI_API_KEY configured in server environment variables.",
-        details: errors
+        error: "Image question evaluation requires GEMINI_API_KEY to be configured in server environment."
       });
     }
 
-    // 3. Resilience Safety Fallback Tier
-    try {
-      const fallbackResult = getOfflineAdaptiveFallback(prompt);
-      // Return metadata indicating that fallback occurred due to provider errors so client can diagnose
-      return res.json({
-        ...fallbackResult,
-        isFallback: true,
-        providerErrors: errors
-      });
-    } catch (fallbackErr: any) {
-      console.error('Critical: Offline fallback generation crashed:', fallbackErr);
-      return res.status(500).json({
-        error: "AI generation failed across all available providers.",
-        details: errors
-      });
-    }
+    // Fail gracefully with a clear 502/503 status code if all live providers failed
+    return res.status(502).json({
+      error: "Unable to contact AI models at this moment. Please verify your API key quota or try again in a few moments."
+    });
   });
 
   app.get("/api/test-keys", async (req, res) => {

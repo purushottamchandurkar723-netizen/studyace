@@ -162,12 +162,16 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
       } else {
         setChat(prev => [...prev, aiMsg]);
       }
-    } catch (e) {
-      const errMsg: ChatMessage = { role: 'assistant', content: "⚠️ Sorry, I'm having trouble connecting to my brain. Please try again." };
-      if (!auth.currentUser) {
-        setChat(prev => [...prev, errMsg]);
-      }
-      showToast('AI response failed.');
+    } catch (e: any) {
+      const errorText = e?.message || "Sorry, I'm having trouble connecting. Please check your internet connection or try again.";
+      const errMsg: ChatMessage = { 
+        role: 'assistant', 
+        content: `⚠️ **Unable to get response**\n\n${errorText}` 
+      };
+      
+      // Update local state so user sees error immediately in both auth and guest modes
+      setChat(prev => [...prev, errMsg]);
+      showToast(errorText.length > 60 ? 'AI response failed.' : errorText);
     } finally {
       setIsTyping(false);
     }
@@ -252,7 +256,11 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
             </div>
             <div className={cn(
               "px-4 py-3 rounded-2xl text-sm leading-relaxed",
-              m.role === 'user' ? "bg-orange text-white rounded-tr-none shadow-sm" : "bg-surface2 border border-border rounded-tl-none text-ink"
+              m.role === 'user' 
+                ? "bg-orange text-white rounded-tr-none shadow-sm" 
+                : m.content.startsWith('⚠️')
+                  ? "bg-red-500/10 border border-red-500/20 rounded-tl-none text-red-600 dark:text-red-400"
+                  : "bg-surface2 border border-border rounded-tl-none text-ink"
             )}>
               {m.role === 'user' ? (
                 <p className="text-xs">{m.content}</p>

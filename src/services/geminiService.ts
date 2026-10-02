@@ -42,14 +42,18 @@ CRITICAL STYLE & FORMATTING RULES:
 
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      throw new Error(data.error || `Server error: ${response.status}`);
+      const msg = data.error || data.message || `Server error (${response.status})`;
+      throw new Error(msg);
     }
 
     const data = await response.json();
-    return data.text || '';
+    if (!data || typeof data.text !== 'string') {
+      throw new Error('Invalid response structure received from AI server.');
+    }
+    return data.text;
   } catch (error: any) {
     console.error('AI Request failed:', error.message || error);
-    throw new Error(error.message || 'AI request failed. Please check your internet connection or API keys.');
+    throw error;
   }
 }
 
