@@ -269,7 +269,11 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
         <input 
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && sendMsg()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              sendMsg();
+            }
+          }}
           placeholder="Type your doubt here..."
           className="flex-1 bg-surface2 border-1.5 border-border rounded-2xl px-4 py-2.5 text-sm outline-none focus:border-orange focus:ring-4 focus:ring-orange/10 transition-all font-medium"
         />
