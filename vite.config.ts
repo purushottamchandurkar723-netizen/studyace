@@ -19,9 +19,8 @@ export default defineConfig(({mode}) => {
     },
     server: {
       // The hosted preview does not expose Vite's development WebSocket endpoint.
-      // Disable HMR there to prevent the injected /@vite/client from repeatedly
-      // attempting a WebSocket connection that closes before it opens.
-      hmr: process.env.DISABLE_HMR !== 'true' && !process.env.VERCEL,
+      // Disable HMR so the injected Vite client does not retry a socket that cannot open.
+      hmr: false,
     },
   };
 });
