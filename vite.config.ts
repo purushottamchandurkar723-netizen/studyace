@@ -18,9 +18,10 @@ export default defineConfig(({mode}) => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
+      // The hosted preview does not expose Vite's development WebSocket endpoint.
+      // Disable HMR there to prevent the injected /@vite/client from repeatedly
+      // attempting a WebSocket connection that closes before it opens.
+      hmr: process.env.DISABLE_HMR !== 'true' && !process.env.VERCEL,
     },
   };
 });
