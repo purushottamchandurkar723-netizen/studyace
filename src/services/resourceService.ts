@@ -31,7 +31,7 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     icon: 'book-open',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'VidyPath Academic Team'
+    createdBy: 'Vidya Prabhat Academic Team'
   },
   {
     id: 'folder_sci_ch1_pyqs',
@@ -43,7 +43,7 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     icon: 'award',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'VidyPath Academic Team'
+    createdBy: 'Vidya Prabhat Academic Team'
   },
   {
     id: 'folder_math_real_num',
@@ -55,7 +55,7 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     icon: 'calculator',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'VidyPath Academic Team'
+    createdBy: 'Vidya Prabhat Academic Team'
   },
   {
     id: 'folder_sst_nat_europe',
@@ -67,7 +67,7 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     icon: 'compass',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'VidyPath Academic Team'
+    createdBy: 'Vidya Prabhat Academic Team'
   },
   {
     id: 'folder_general_topper',
@@ -79,7 +79,7 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     icon: 'sparkles',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'VidyPath Academic Team'
+    createdBy: 'Vidya Prabhat Academic Team'
   }
 ];
 
@@ -99,7 +99,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     fileSize: '1.4 MB',
     pages: 6,
     tags: ['NCERT', 'Free Revision', 'Reactions'],
-    authorName: 'VidyPath Faculty',
+    authorName: 'Vidya Prabhat Faculty',
     createdAt: new Date().toISOString(),
     downloadsCount: 342
   },
@@ -191,7 +191,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     fileSize: '2.7 MB',
     pages: 14,
     tags: ['Pro Blueprint', 'Study Schedule', 'Rank Booster'],
-    authorName: 'VidyPath Senior Mentors',
+    authorName: 'Vidya Prabhat Senior Mentors',
     createdAt: new Date().toISOString(),
     downloadsCount: 1104
   },

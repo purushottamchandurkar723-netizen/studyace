@@ -154,47 +154,64 @@ dotenv.config();
 
     if (keys.length === 0) throw new Error('Groq API Key missing');
     
+    // Pool of supported models on Groq in priority order
+    const groqCandidateModels = [
+      'qwen/qwen3.8-27b',
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b',
+      'llama-3.3-70b-versatile'
+    ];
+
     let lastError: any = null;
-    // Try keys in random order for distribution or sequential for simplicity?
-    // Let's try sequential fallback
+
     for (const apiKey of keys) {
-      try {
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify({
-            model: 'llama-3.3-70b-versatile',
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.4
-          }),
-          // Add a timeout to avoid hanging
-          signal: AbortSignal.timeout(10000)
-        });
-        
-        const data: any = await response.json();
+      for (const modelName of groqCandidateModels) {
+        try {
+          const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              model: modelName,
+              messages: [{ role: 'user', content: prompt }],
+              temperature: 0.4
+            }),
+            signal: AbortSignal.timeout(12000)
+          });
+          
+          const data: any = await response.json();
 
-        if (response.status === 429) {
-          console.warn(`Groq Key ${apiKey.slice(0, 8)}... rate limited. Trying next...`);
-          continue; 
-        }
+          if (response.status === 404 || data.error?.code === 'model_not_found') {
+            // Model not available on this endpoint, try next candidate model
+            continue;
+          }
 
-        if (!response.ok) {
-          console.error('Groq Error Data:', JSON.stringify(data, null, 2));
-          const errMsg = data.error?.message || data.message || (typeof data.error === 'string' ? data.error : null) || `Groq API error: ${response.status}`;
-          throw new Error(errMsg);
+          if (response.status === 429) {
+            console.warn(`Groq Key ${apiKey.slice(0, 8)}... rate limited on ${modelName}. Trying next...`);
+            break; // Switch to next API key
+          }
+
+          if (!response.ok) {
+            console.error('Groq Error Data:', JSON.stringify(data, null, 2));
+            const errMsg = data.error?.message || data.message || (typeof data.error === 'string' ? data.error : null) || `Groq API error: ${response.status}`;
+            throw new Error(errMsg);
+          }
+
+          const content = data.choices?.[0]?.message?.content;
+          if (content) {
+            console.log(`Groq response generated successfully using model: ${modelName}`);
+            return content;
+          }
+        } catch (error: any) {
+          lastError = error;
+          console.warn(`Groq Key/Model (${modelName}) failed: ${error.message}`);
+          continue;
         }
-        return data.choices?.[0]?.message?.content || '';
-      } catch (error: any) {
-        lastError = error;
-        console.warn(`Groq Key failed: ${error.message}`);
-        // If it's a critical error (not a 429), we might still want to try next key if it's an auth error or something
-        continue;
       }
     }
-    return lastError || new Error('All Groq API keys failed or were rate limited');
+    throw lastError || new Error('All Groq API keys/models failed or were rate limited');
   }
 
   function getOfflineAdaptiveFallback(promptStr: string): { text: string } {
@@ -661,17 +678,40 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
       }
     }
 
-    console.log('--- All Backend AI Providers Failed, Using Intelligent High-Availability Mock Fallback ---');
+    console.log('--- All Backend AI Providers Failed ---');
     console.error('Backend Failures:', errors);
-    
+
+    // If both Gemini and Groq were attempted and failed, or if no API keys were configured,
+    // do not completely hide the real error. Return a clear diagnostic error or fallback with warning headers.
+    if (!process.env.GEMINI_API_KEY && groqKeys.length === 0) {
+      return res.status(503).json({
+        error: "No AI API keys configured. Please set GEMINI_API_KEY or GROQ_API_KEY in your server environment variables.",
+        details: errors
+      });
+    }
+
+    // If an image was submitted and Gemini failed, Groq cannot handle vision, so return the explicit vision error
+    if (image && !process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: "Image analysis requires GEMINI_API_KEY configured in server environment variables.",
+        details: errors
+      });
+    }
+
     // 3. Resilience Safety Fallback Tier
     try {
       const fallbackResult = getOfflineAdaptiveFallback(prompt);
-      return res.json(fallbackResult);
+      // Return metadata indicating that fallback occurred due to provider errors so client can diagnose
+      return res.json({
+        ...fallbackResult,
+        isFallback: true,
+        providerErrors: errors
+      });
     } catch (fallbackErr: any) {
       console.error('Critical: Offline fallback generation crashed:', fallbackErr);
-      return res.json({
-        text: "Study materials locked. Choose any topic under Study Plan or CBSE News to trigger local guides."
+      return res.status(500).json({
+        error: "AI generation failed across all available providers.",
+        details: errors
       });
     }
   });
@@ -691,11 +731,31 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
       results.groq = { status: 'missing' };
     }
 
-    // Gemini check (Server side for logging purpose, but actual calls might be client side)
-    results.gemini = { 
-      status: process.env.GEMINI_API_KEY ? 'configured' : 'missing',
-      note: 'Primary: Client-side Proxy'
-    };
+    // Gemini check
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const ai = getGeminiClient();
+        const testRes = await generateContentWithRetry(ai, {
+          model: "gemini-3.8-flash",
+          contents: "Say 'ok'"
+        });
+        results.gemini = {
+          status: 'ok',
+          model: 'gemini-3.8-flash',
+          response: testRes?.text?.trim()
+        };
+      } catch (geminiErr: any) {
+        results.gemini = {
+          status: 'error',
+          message: geminiErr.message || String(geminiErr)
+        };
+      }
+    } else {
+      results.gemini = { 
+        status: 'missing',
+        message: 'GEMINI_API_KEY environment variable is not set.'
+      };
+    }
 
     res.json(results);
   });
@@ -1331,31 +1391,41 @@ Return a JSON object:
 
   app.post("/api/generate-planner", async (req, res) => {
     try {
-      const { classLevel, stats, mistakes, liveClasses } = req.body;
+      const { classLevel, stats, mistakes, liveClasses, dailyHours = 2.5, examDates = {}, focusGoal = "balanced" } = req.body;
       const aiClient = getGeminiClient();
       
-      const prompt = `You are an expert AI "Boss Agent" and Study Planner for a ${classLevel} student, inspired by top Indian EdTech platforms like Physics Wallah and Next Topper.
-Your job is to analyze the student's recent activity, identify weak areas, incorporate backlog completion, and schedule focused self-study and practice modules.
-Use psychological learning principles like Spaced Repetition, Active Recall, and the Pomodoro technique.
+      const prompt = `You are an elite CBSE Academic Director and AI Study Coach for a ${classLevel || 'CBSE Class 10'} student.
+Your mission is to construct an actionable, high-yield weekly study timetable that eliminates guilt, crushes exam panic, and directly fixes their weak concepts.
 
-Student Context & Stats:
-${JSON.stringify(stats, null, 2)}
+Student Constraints:
+- Available Self-Study Time: ${dailyHours} hours per day.
+- Focus Goal: ${focusGoal} (e.g. "board_exam", "backlog_clear", "weak_areas", "balanced").
+- Upcoming Subject Exams / Deadlines: ${JSON.stringify(examDates)}
 
-Recent Mistakes (Weak Areas to target):
-${JSON.stringify(mistakes, null, 2)}
+Student Performance & Weak Areas:
+- Overall Syllabus Coverage: ${stats?.overallCompletionPct || 0}%
+- Average Mastery: ${stats?.averageMasteryScore || 0}%
+- Chapters Needing Work / Weak: ${JSON.stringify(stats?.weakestChapters || [])}
+- Recent Logged Mistakes from Quizzes: ${JSON.stringify(mistakes || [])}
+- Spaced Repetition Due Chapters (Day 3/7/15 retention cycle): ${JSON.stringify(stats?.spacedRevisionDue || [])}
 
-Create a personalized weekly timetable. For each day (0 to 6, where 0 is today), provide an array of tasks.
-Since we are using a self-paced, student-led study approach, DO NOT include any live lectures, video lectures, or recorded classes. Focus entirely on self-study activities like Notes reading, Question Bank practice, Mock Tests, and revision.
+Planning & Pedagogical Rules:
+1. STRICT TIME BUDGET: Total duration of all tasks in any given day MUST NOT exceed ${dailyHours * 60} minutes. Include 5-10 min Pomodoro breaks in thought.
+2. 1-CLICK LAUNCHABLE: Every single task MUST provide exact navigation parameters so the student can immediately launch into it.
+   - targetScreen: One of 'quiz', 'chapter-hub', 'mistake-book', 'sample-papers', 'revision-center', 'dpp'
+   - subjectKey: e.g. 'maths', 'science', 'sst', 'english', 'hindi'
+   - chapterIndex: (number, 0 to 14 if applicable)
+   - actionLabel: e.g. 'Launch Quiz', 'Read Notes', 'Fix Mistakes', 'Solve Sample Paper', 'Review 3-Day Retention', 'Formulas & Cards'
+3. SPACED REPETITION ENGINE (3-7-15 DAY RULE): Prioritize a 15-20 min quick flash revision for any chapters listed in "Spaced Repetition Due Chapters" to lock formulas into long-term memory.
+4. URGENCY CALIBRATION: If an exam is within 14 days according to examDates, prioritize that subject with 60%+ of the time budget for PYQs and Mistake Book reviews.
+5. TASK TYPES ALLOWED:
+   - "practice" (MCQ quiz or DPP)
+   - "revision" (Reading revision notes, formulas, flashcards, spaced repetition)
+   - "mistake" (Solving and clearing logged errors from Mistake Book)
+   - "paper" (Sample Question Paper / 3-hr simulation)
+   - "backlog" (First-time chapter coverage for unstarted chapters)
 
-Task Types allowed: 
-- "backlog" (Backlog Express - clearing old pending chapters via Notes and Practice)
-- "practice" (DPP - Daily Practice Problem / Question Bank)
-- "revision" (Spaced Repetition / Weak Area Review / Reading Notes)
-- "paper" (Mock Test / PYQ)
-
-Priority allowed: "high", "medium", "low".
-
-Return a strict JSON object matching this schema:
+Return a strict JSON object conforming to this schema:
 {
   "weeklyPlan": [
     {
@@ -1363,19 +1433,24 @@ Return a strict JSON object matching this schema:
       "dayName": "Today",
       "tasks": [
         {
-          "id": "task_1",
+          "id": "task_0_1",
           "type": "practice",
           "subject": "Mathematics",
-          "topic": "Quadratic Equations Practice",
-          "time": "04:00 PM",
-          "duration": "90 mins",
+          "subjectKey": "maths",
+          "chapter": "Quadratic Equations",
+          "chapterIndex": 3,
+          "topic": "Quadratic Formula & Word Problems",
+          "time": "05:00 PM",
+          "duration": "45m",
           "priority": "high",
-          "performanceContext": "Needs intense practice based on recent accuracy"
+          "targetScreen": "quiz",
+          "actionLabel": "Launch Quiz",
+          "performanceContext": "Recent accuracy below 65%. 4 mistakes recorded."
         }
       ]
     }
   ],
-  "agentFeedback": "A short, motivating, strict 'Boss-like' paragraph summarizing what you noticed about their performance (praising strengths, pointing out weaknesses like map pointing or maths chapters) and explaining why you scheduled these specific DPPs and Backlog sessions."
+  "agentFeedback": "A concise, motivating, authoritative coach message (2-3 sentences) explaining the strategy behind this week's allocation based on their upcoming exams, weak chapters, and daily ${dailyHours}h schedule."
 }`;
       
       const apiResponse = await generateContentWithRetry(aiClient, {

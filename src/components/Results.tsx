@@ -11,6 +11,7 @@ import { Trophy, ArrowLeft, RefreshCw, BarChart2, CheckCircle, XCircle } from 'l
 import { cn } from '../lib/utils';
 import Markdown from 'react-markdown';
 import { useAuth } from '../context/AuthContext';
+import { autoCheckoffPlannerTask } from '../lib/plannerSync';
 
 interface ResultsProps {
   results: {
@@ -28,6 +29,15 @@ export default function Results({ results, navigateTo }: ResultsProps) {
   const { selectedClass } = useAuth();
   const currentSubjects = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
   const pct = Math.round((results.score / results.total) * 100);
+
+  React.useEffect(() => {
+    // Auto check off matching task in Study Planner
+    autoCheckoffPlannerTask({
+      subjectKey: results.subjectKey,
+      chapterName: results.chapterName,
+      taskType: 'quiz'
+    });
+  }, [results.subjectKey, results.chapterName]);
   
   let emoji = '🎉';
   let title = 'Great Work!';

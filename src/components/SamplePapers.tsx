@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { Screen } from '../App';
 import { ArrowLeft, FileText, Download, Play, Clock, Award } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { autoCheckoffPlannerTask } from '../lib/plannerSync';
 
 interface SamplePapersProps {
   navigateTo: (s: Screen, subKey?: string | null, chIdx?: number | null) => void;
@@ -83,7 +84,10 @@ export default function SamplePapers({ navigateTo, showToast }: SamplePapersProp
 
                 <div className="flex flex-col gap-2">
                    <button 
-                    onClick={() => navigateTo('board-test')}
+                    onClick={() => {
+                      autoCheckoffPlannerTask({ taskType: 'paper' });
+                      navigateTo('board-test');
+                    }}
                     className="p-3 rounded-2xl bg-orange text-white shadow-lg shadow-orange/20 hover:scale-110 active:scale-95 transition-all"
                    >
                      <Play className="w-4 h-4 fill-current" />

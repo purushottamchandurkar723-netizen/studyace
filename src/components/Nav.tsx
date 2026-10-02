@@ -29,7 +29,7 @@ export default function Nav({ theme, toggleTheme, navigateTo, unreadNotification
           className="text-xl font-display text-orange tracking-tight cursor-pointer flex items-center gap-2"
           onClick={() => navigateTo('home')}
         >
-          Vidy<span className="text-ink">Path</span>
+          Vidya <span className="text-ink">Prabhat</span>
         </div>
  
         {/* Desktop Navigation Links */}

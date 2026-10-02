@@ -485,18 +485,6 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          {/* Trophy / Leaderboard Button */}
-          <button 
-            onClick={() => navigateTo('leaderboard')}
-            title="View Leaderboard & Study Points"
-            className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 hover:bg-amber-500/15 transition-all active:scale-95"
-          >
-            <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
-            <span className="text-xs font-black font-mono">
-              {progStats.count * 100 + streak.count * 25 + Math.round(progStats.avgPct * 2)}
-            </span>
-          </button>
-
           {/* CBSE Official Notifications Bell */}
           <div className="relative">
             <button 
@@ -649,36 +637,6 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
         </div>
       </div>
 
-      {/* Organized Study Materials & Repository Banner */}
-      <div 
-        onClick={() => navigateTo('resources')}
-        className="group bg-gradient-to-r from-orange/10 via-amber-500/5 to-surface border border-orange/20 hover:border-orange/50 rounded-3xl p-5 shadow-xs transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left"
-      >
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-orange text-white flex items-center justify-center shadow-md shadow-orange/20 shrink-0 group-hover:scale-105 transition-transform">
-            <FolderOpen className="w-6 h-6" />
-          </div>
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-sm text-ink group-hover:text-orange transition-colors">
-                Organized Study Materials & Repository
-              </h3>
-              <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
-                Free • Pro • Infinity
-              </span>
-            </div>
-            <p className="text-xs text-ink3 leading-relaxed">
-              Explore subject and chapter folders, topper handwritten notes, formula cheat sheets, and board predicted questions.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-          <span className="text-xs font-black uppercase tracking-wider text-orange group-hover:translate-x-0.5 transition-transform flex items-center gap-1 font-bold">
-            Browse Materials <ArrowRight className="w-4 h-4" />
-          </span>
-        </div>
-      </div>
-
       {/* Resume Learning Widget (Instant Study Continuity) */}
       {lastStudied && (
         <div className="bg-surface border border-orange/30 rounded-3xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -752,7 +710,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
               <Sparkles className="w-4 h-4 text-orange" />
             </div>
             <div>
-              <h3 className="text-xs font-black uppercase tracking-wider text-ink">Ask VidyPath AI</h3>
+              <h3 className="text-xs font-black uppercase tracking-wider text-ink">Ask Vidya Prabhat AI</h3>
               <p className="text-[11px] text-ink3">Instant NCERT-aligned explanations, formula breakdowns & doubts</p>
             </div>
           </div>
@@ -929,8 +887,9 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
           {[
-            { label: 'Chapter Quiz', icon: '🧩', screen: 'home', action: scrollToSubjects, color: 'bg-orange-500/10 border-orange-500/20 text-orange' },
-            { label: 'Smart Practice', icon: '⚡', screen: 'smart-practice', isPremium: true, color: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-600 dark:text-indigo-400' },
+            { label: 'Daily DPP', icon: '⚡', screen: 'dpp', color: 'bg-orange-500/10 border-orange-500/20 text-orange' },
+            { label: 'Chapter Quiz', icon: '🧩', screen: 'home', action: scrollToSubjects, color: 'bg-amber-500/10 border-amber-500/20 text-amber-600' },
+            { label: 'Smart Practice', icon: '🎯', screen: 'smart-practice', isPremium: true, color: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-600 dark:text-indigo-400' },
             { label: 'Board Test', icon: '📝', screen: 'board-test', isPremium: true, color: 'bg-blue-500/10 border-blue-500/20 text-blue-600 dark:text-blue-400' },
             { label: 'Revision Hub', icon: '💡', screen: 'revision-center', color: 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400' },
             { label: 'Question Bank', icon: '📄', screen: 'sample-papers', color: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' },
@@ -938,7 +897,6 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
             { label: 'Mastery Tracker', icon: '👑', screen: 'mastery-dashboard', color: 'bg-pink-500/10 border-pink-500/20 text-pink-600 dark:text-pink-400' },
             { label: 'Study Planner', icon: '📅', screen: 'planner', color: 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400' },
             { label: 'Date Sheet', icon: '📆', screen: 'date-sheet', color: 'bg-purple-500/10 border-purple-500/20 text-purple-600 dark:text-purple-400' },
-            { label: 'AI Study Tools', icon: '✨', screen: 'ai-tools', color: 'bg-teal-500/10 border-teal-500/20 text-teal-600 dark:text-teal-400' },
             ...(profile?.role === 'owner' || profile?.role === 'teacher' ? [
               { label: profile?.role === 'teacher' ? 'Teacher Desk' : 'Admin Panel', icon: '📊', screen: profile?.role === 'teacher' ? 'teacher-dashboard' : 'admin-dashboard', color: 'bg-slate-500/10 border-slate-500/20 text-slate-700 dark:text-slate-300' }
             ] : [])
@@ -1406,7 +1364,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
 
       <footer className="lg:hidden pt-12 pb-4 text-center border-t border-border">
         <p className="text-[10px] font-bold text-ink3 uppercase tracking-widest">
-          Made with ❤️ for {selectedClass.includes('CBSE') ? selectedClass : `CBSE ${selectedClass}`} students · VidyPath v6.0
+          Made with ❤️ for {selectedClass.includes('CBSE') ? selectedClass : `CBSE ${selectedClass}`} students · Vidya Prabhat v6.0
         </p>
       </footer>
 
@@ -1560,7 +1518,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
                     <span className="text-green-600 flex items-center gap-1 font-bold">● Ready</span>
                   </div>
                   <p className="text-xs text-ink2 leading-relaxed">
-                    VidyPath core collections (lectures, notes, mock question banks, tests) are configured and secured inside the database metadata for <strong>{selectedClass}</strong>. 
+                    Vidya Prabhat core collections (lectures, notes, mock question banks, tests) are configured and secured inside the database metadata for <strong>{selectedClass}</strong>. 
                   </p>
                   
                   {/* Status checklist */}

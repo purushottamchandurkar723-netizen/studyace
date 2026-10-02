@@ -926,7 +926,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
       </div>
 
       <div className="space-y-3">
-        <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ink3 ml-4">VidyPath Legal & Release Hub</h3>
+        <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-ink3 ml-4">Vidya Prabhat Legal & Release Hub</h3>
         <div className="bg-surface rounded-[40px] border border-border shadow-xl overflow-hidden p-3 divide-y divide-border/40">
           
           {/* About Page Trigger */}
@@ -939,7 +939,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
               <Info className="w-5 h-5" />
             </div>
             <div className="flex-1">
-              <div className="text-xs font-bold text-ink">About VidyPath</div>
+              <div className="text-xs font-bold text-ink">About Vidya Prabhat</div>
               <p className="text-[9px] text-ink3 leading-snug">Platform vision, Class 10th features & release track</p>
             </div>
             <ChevronRight className="w-4 h-4 text-ink3 group-hover:translate-x-1 transition-transform shrink-0" />
@@ -1196,7 +1196,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
                 </span>
                 <div>
                   <h4 className="text-sm font-black uppercase tracking-wider text-ink leading-tight">
-                    {activeLegalModal === 'about' && 'About VidyPath'}
+                    {activeLegalModal === 'about' && 'About Vidya Prabhat'}
                     {activeLegalModal === 'privacy' && 'Privacy Policy'}
                     {activeLegalModal === 'terms' && 'Terms of Use'}
                     {activeLegalModal === 'support' && 'Contact Support Helpdesk'}
@@ -1228,16 +1228,16 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
                 <div className="space-y-4 animate-fadeIn">
                   <img 
                     src="/src/assets/images/vidypath_welcome_banner_1781441861585.jpg" 
-                    alt="VidyPath Academic Journey" 
+                    alt="Vidya Prabhat Academic Journey" 
                     className="w-full aspect-[16/9] object-cover rounded-3xl shadow-lg border border-border"
                     referrerPolicy="no-referrer"
                   />
                   <div className="p-4 bg-orange/5 border border-orange/15 rounded-2xl flex items-start gap-3">
                     <span className="text-xl">🎓</span>
                     <div>
-                      <p className="font-bold text-xs text-ink">Welcome to VidyPath</p>
+                      <p className="font-bold text-xs text-ink">Welcome to Vidya Prabhat</p>
                       <p className="text-[10px] text-ink3 mt-0.5 leading-relaxed">
-                        VidyPath is an AI-powered learning platform for CBSE students. It helps students learn, practice, revise and master every chapter through videos, notes, question banks, quizzes, revision systems, mastery tracking and smart planning.
+                        Vidya Prabhat is an AI-powered learning platform for CBSE students. It helps students learn, practice, revise and master every chapter through videos, notes, question banks, quizzes, revision systems, mastery tracking and smart planning.
                       </p>
                     </div>
                   </div>
@@ -1462,12 +1462,12 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
             className="w-full py-5 bg-surface border border-border rounded-[32px] flex items-center justify-center gap-3 text-ink2 hover:text-red-500 hover:border-red-500 transition-all font-bold group shadow-sm active:scale-95"
           >
             <LogOut className="w-5 h-5 transition-transform group-hover:-translate-x-1" />
-            Sign Out of VidyPath
+            Sign Out of Vidya Prabhat
           </button>
         )}
         
         <div className="text-center space-y-1">
-          <p className="text-[9px] font-black uppercase tracking-[0.3em] text-ink3">VidyPath Stable Core v2.5.0-RC1</p>
+          <p className="text-[9px] font-black uppercase tracking-[0.3em] text-ink3">Vidya Prabhat Stable Core v2.5.0-RC1</p>
           <p className="text-[9px] font-bold text-ink3 opacity-40">Built with precision for CBSE Standards</p>
         </div>
       </div>

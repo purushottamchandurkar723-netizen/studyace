@@ -209,7 +209,7 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       userId: 'st_29481',
       userEmail: 'karan.johri@yahoo.co.in',
       category: 'feedback',
-      message: 'The VidyaGuru Desk is stunningly fast. It instantly cleared up my doubts on Carbon and its Compounds. Kudos to the creators of VidyPath!',
+      message: 'The VidyaGuru Desk is stunningly fast. It instantly cleared up my doubts on Carbon and its Compounds. Kudos to the creators of Vidya Prabhat!',
       appVersion: 'v2.4.1',
       timestampStr: new Date(Date.now() - 3600000 * 24).toLocaleString(),
       screenshot: null

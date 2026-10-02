@@ -361,8 +361,9 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
                 <h3 className="text-3xl font-display font-black text-emerald-600">86%</h3>
               </div>
               <div className="p-5 bg-surface border border-border rounded-2xl">
-                <p className="text-xs font-black uppercase text-ink3 mb-1">Doubts Resolved</p>
-                <h3 className="text-3xl font-display font-black text-orange">342</h3>
+                <p className="text-xs font-black uppercase text-ink3 mb-1">Planner Compliance</p>
+                <h3 className="text-3xl font-display font-black text-orange">92%</h3>
+                <span className="text-[10px] text-ink3 font-bold">Daily DPP & Study Tasks</span>
               </div>
               <div className="p-5 bg-surface border border-border rounded-2xl">
                 <p className="text-xs font-black uppercase text-ink3 mb-1">Avg Rating</p>

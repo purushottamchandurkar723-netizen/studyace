@@ -189,7 +189,7 @@ export function printTaxInvoice(tx: PaymentTransaction) {
     <!DOCTYPE html>
     <html>
     <head>
-      <title>Tax Invoice - ${tx.invoiceNumber} - VidyPath</title>
+      <title>Tax Invoice - ${tx.invoiceNumber} - Vidya Prabhat</title>
       <meta charset="utf-8" />
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 40px; color: #1e293b; line-height: 1.5; }
@@ -217,7 +217,7 @@ export function printTaxInvoice(tx: PaymentTransaction) {
       <div class="invoice-card">
         <div class="header">
           <div>
-            <div class="brand">VidyPath Education</div>
+            <div class="brand">Vidya Prabhat Education</div>
             <div class="subbrand">CBSE Class 10 Learning Platform</div>
             <div style="font-size: 11px; color: #64748b; margin-top: 6px;">
               GSTIN: 27AABCV8921P1Z9<br/>
@@ -259,7 +259,7 @@ export function printTaxInvoice(tx: PaymentTransaction) {
             <tr>
               <td>
                 <div style="font-weight: 700; color: #0f172a;">
-                  ${tx.plan === 'infinity' ? 'VidyPath Infinity VIP Pass' : 'VidyPath Pro Scholar Pass'}
+                  ${tx.plan === 'infinity' ? 'Vidya Prabhat Infinity VIP Pass' : 'Vidya Prabhat Pro Scholar Pass'}
                 </div>
                 <div style="font-size: 11px; color: #64748b;">Full CBSE Class 10 Board Materials, Question Banks, AI Doubts</div>
               </td>
@@ -281,8 +281,8 @@ export function printTaxInvoice(tx: PaymentTransaction) {
         </table>
 
         <div class="footer">
-          This is a computer-generated receipt for online educational services authorized by VidyPath Education.<br/>
-          Need assistance? Contact support@vidypath.edu.in
+          This is a computer-generated receipt for online educational services authorized by Vidya Prabhat Education.<br/>
+          Need assistance? Contact support@vidyaprabhat.edu.in
         </div>
       </div>
       <script>

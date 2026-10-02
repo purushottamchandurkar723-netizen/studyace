@@ -13,7 +13,7 @@ const defaultVersionSettings: VersionSettings = {
   latestVersion: 'v6.0.0',
   minimumSupportedVersion: 'v5.0.0',
   forceUpdateEnabled: false,
-  updateMessage: 'A new version of VidyPath is available. Please update to get the latest features.',
+  updateMessage: 'A new version of Vidya Prabhat is available. Please update to get the latest features.',
 };
 
 export const CURRENT_APP_VERSION = 'v6.0.0';

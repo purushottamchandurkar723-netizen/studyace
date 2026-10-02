@@ -542,7 +542,7 @@ export default function ResourceLibrary({ navigateTo, showToast }: ResourceLibra
                   {previewItem.fileSize || 'Standard Size'} {previewItem.pages ? `• ${previewItem.pages} Pages` : ''}
                 </span>
                 <span className="text-[10px] text-ink3 font-medium">
-                  By {previewItem.authorName || 'VidyPath Faculty'}
+                  By {previewItem.authorName || 'Vidya Prabhat Faculty'}
                 </span>
               </div>
 

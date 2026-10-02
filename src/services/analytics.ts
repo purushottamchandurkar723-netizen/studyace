@@ -110,7 +110,7 @@ export function getRealAnalytics() {
 }
 
 /**
- * Seed extremely rich, representative simulated cluster analytics data for the VidyPath platform 
+ * Seed extremely rich, representative simulated cluster analytics data for the Vidya Prabhat platform 
  * representing a cohort of 1,250 registered board candidates to showcase responsive, beautiful dashboards.
  */
 export function getSimulatedAnalytics() {
