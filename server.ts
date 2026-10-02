@@ -27,26 +27,28 @@ dotenv.config();
     crossOriginEmbedderPolicy: false,
   }));
 
+  app.use(express.json({ limit: "15mb" }));
+
   const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // limit each IP to 100 requests per windowMs
-    message: "Too many requests from this IP, please try again after 15 minutes."
-  });
-
-  // Dedicated stricter limiter for heavy generative AI endpoints to prevent Denial of Wallet
-  const aiLimiter = rateLimit({
-    windowMs: 5 * 60 * 1000, // 5 minutes
-    max: 30, // limit each IP to 30 generation requests per 5 minutes
+    max: 300, // limit each IP to 300 requests per windowMs
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: "AI request rate limit reached. Please wait a few minutes before submitting another request." }
+    message: { error: "Too many requests from this IP, please try again after a few minutes." }
+  });
+
+  // Limiter for generative AI endpoints
+  const aiLimiter = rateLimit({
+    windowMs: 5 * 60 * 1000, // 5 minutes
+    max: 80, // limit each IP to 80 generation requests per 5 minutes
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "AI request rate limit reached. Please wait a moment before submitting another question." }
   });
 
   app.use("/api/", apiLimiter);
   app.use("/api/chat", aiLimiter);
   app.use("/api/check-answer-image", aiLimiter);
-
-  app.use(express.json({ limit: "15mb" }));
 
   function getGeminiClient() {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -1467,6 +1469,18 @@ Return a strict JSON object conforming to this schema:
     }
   });
 
+
+  // Centralized API Error Handling Middleware
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error("Unhandled Server Error:", err?.message || err);
+    if (res.headersSent) {
+      return next(err);
+    }
+    const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+    res.status(statusCode).json({
+      error: err?.message || "Internal server error occurred while processing request."
+    });
+  });
 
 if (process.env.VERCEL) {
   // Export for Vercel Serverless environment
