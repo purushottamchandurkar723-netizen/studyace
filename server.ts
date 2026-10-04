@@ -1,4 +1,6 @@
 import path from "path";
+import fs from "fs";
+import { fileURLToPath } from "url";
 import express from "express";
 import crypto from "crypto";
 import { createServer as createViteServer } from "vite";
@@ -1482,15 +1484,24 @@ Return a strict JSON object conforming to this schema:
     });
   });
 
-if (process.env.VERCEL) {
-  // Export for Vercel Serverless environment
-  // We use module.exports or export default depending on setup
-  // Since package.json is type: module, we can use export default
-}
-
 export default app;
 
-if (!process.env.VERCEL) {
+function isDirectExecution(): boolean {
+  if (process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.SERVERLESS) {
+    return false;
+  }
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    const resolvedEntry = fs.realpathSync(path.resolve(entry));
+    const base = path.basename(resolvedEntry);
+    return base === 'server.ts' || base === 'server.cjs' || base === 'server.js';
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectExecution()) {
   // Vite integration and standard server start
   async function startViteAndListen() {
     if (process.env.NODE_ENV !== "production") {

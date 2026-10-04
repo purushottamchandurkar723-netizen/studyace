@@ -71,3 +71,49 @@ export function isAnswerCorrect(selected: string | string[], correct: string | s
   const s2 = [...cor].map(normalizeAnswer).sort();
   return s1.every((v, i) => v === s2[i]);
 }
+
+/**
+ * Safely parses JSON response from API routes, providing clear descriptive errors
+ * if the server returned HTML (e.g. 404/502/SPA fallback) instead of JSON.
+ */
+export async function safeFetchJson<T = any>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const response = await fetch(input, init);
+  const contentType = response.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+
+  let data: any = null;
+  let textBody = '';
+
+  if (isJson) {
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    try {
+      textBody = await response.text();
+    } catch {
+      textBody = '';
+    }
+  }
+
+  if (!response.ok) {
+    if (data && (data.error || data.message)) {
+      throw new Error(data.error || data.message);
+    }
+    if (!isJson) {
+      // Returned HTML or non-JSON (e.g., 404 from static host or 502 Bad Gateway)
+      const preview = textBody.slice(0, 100).replace(/<[^>]*>?/gm, '').trim();
+      throw new Error(`Server returned non-JSON response (${response.status}): ${preview || 'Ensure backend API functions are running.'}`);
+    }
+    throw new Error(`Server error (${response.status})`);
+  }
+
+  if (!isJson || data === null) {
+    throw new Error(`Expected JSON response from server, but received ${contentType || 'non-JSON'}. If deployed statically, ensure serverless API functions are enabled.`);
+  }
+
+  return data as T;
+}
+

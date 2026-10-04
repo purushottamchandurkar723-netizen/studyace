@@ -1,3 +1,5 @@
+import { safeFetchJson } from '../lib/utils';
+
 export interface CBSEUpdate {
   title: string;
   isNew: boolean;
@@ -7,11 +9,7 @@ export interface CBSEUpdate {
 
 export async function fetchLiveCBSEUpdates(): Promise<CBSEUpdate[]> {
   try {
-    const response = await fetch('/api/cbse-news');
-    if (!response.ok) {
-      throw new Error(`Failed to fetch CBSE news from server: ${response.status}`);
-    }
-    return await response.json();
+    return await safeFetchJson<CBSEUpdate[]>('/api/cbse-news');
   } catch (error: any) {
     console.warn("Failed to fetch live CBSE updates (using local/offline default news instead):", error.message || error);
     

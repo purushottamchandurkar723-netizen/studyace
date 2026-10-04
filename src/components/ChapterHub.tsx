@@ -12,7 +12,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, BookOpen, Zap, HelpCircle, GraduationCap, Video, Play, ChevronRight, CheckCircle, Brain, Eye, EyeOff, RefreshCw, ListFilter, Target, Presentation, Upload, Image as ImageIcon, Camera, Info, Save, Award, Plus, Trash2, Calendar, ArrowUpRight, Sparkles, Check, X, Calculator, FileSpreadsheet, Compass, Paintbrush, Palette, FolderOpen } from 'lucide-react';
 import ChapterResourcesTab from './ChapterResourcesTab';
 import Markdown from 'react-markdown';
-import { cn, loadItem, saveItem } from '../lib/utils';
+import { cn, loadItem, saveItem, safeFetchJson } from '../lib/utils';
 import { getAIResponse, fetchTopicsForChapter, fetchDiagramQuestions, evaluateDiagramImage, fetchInteractiveDiagrams, fetchQBankHint, evaluateQBankAnswer, evaluateQBankAnswerWithImage, fetchQBankSimilarQuestion, fetchFormulasForChapter, fetchStudyGuideForChapter } from '../services/geminiService';
 import { getChapterPYQs, addRealPYQ, deleteRealPYQ, RealPYQ } from '../services/pyqService';
 import { getYouTubeRecommendation, getPreferredTeacher, setPreferredTeacher, POPULAR_TEACHERS, getChapterVideos, getSavedVideoNotes, saveSavedVideoNotes, YouTubeVideoItem } from '../lib/videoUtils';
@@ -1387,18 +1387,7 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
     }
     setIsSearchingVideos(true);
     try {
-      const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(videoSearchTerm + ' ' + sub.label + ' ' + selectedClass)}`);
-      
-      if (!response.ok) {
-        if (response.status === 503) {
-           showToast("⚠️ YOUTUBE_API_KEY is not configured in .env. Showing fallback videos.");
-        } else {
-           showToast("⚠️ YouTube API error (Quota/Blocked). Showing fallback videos.");
-        }
-        throw new Error("YouTube fetch failed, using fallback.");
-      }
-
-      const list = await response.json();
+      const list = await safeFetchJson<any[]>(`/api/youtube/search?q=${encodeURIComponent(videoSearchTerm + ' ' + sub.label + ' ' + selectedClass)}`);
       
       if (Array.isArray(list) && list.length > 0) {
         setSearchVideoResults(list);
@@ -1408,6 +1397,7 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
       }
     } catch (e: any) {
       console.warn("Video search:", e.message);
+      showToast(`⚠️ ${e.message || "Failed to search videos. Showing recommendations."}`);
       // Fallback
       setSearchVideoResults([
         {

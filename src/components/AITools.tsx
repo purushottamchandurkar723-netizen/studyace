@@ -8,7 +8,7 @@ import { Screen } from '../App';
 import { getAIResponse, fetchFlashcardsFromAI } from '../services/geminiService';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, MessageSquare, CheckCircle, Trophy, RefreshCw, Sparkles, Image as ImageIcon, Search, Settings, ShieldCheck, AlertCircle, Layers, ChevronLeft, ChevronRight, Save, BookOpen, FlaskConical, Upload, Trash2 } from 'lucide-react';
-import { cn, loadItem, saveItem } from '../lib/utils';
+import { cn, loadItem, saveItem, safeFetchJson } from '../lib/utils';
 import { TestHistoryItem } from '../types';
 import { SUBJECTS } from '../constants';
 import { db, auth, collection, addDoc, serverTimestamp } from '../lib/firebase';
@@ -113,12 +113,11 @@ export default function AITools({ navigateTo, showToast }: AIToolsProps) {
   const testConnection = async () => {
     setTesting(true);
     try {
-      const res = await fetch('/api/test-keys');
-      const data = await res.json();
+      const data = await safeFetchJson('/api/test-keys');
       setTestResults(data);
       showToast('Connection test completed.');
-    } catch (e) {
-      showToast('Failed to test connection.');
+    } catch (e: any) {
+      showToast(`Connection test failed: ${e.message || 'Server error'}`);
     } finally {
       setTesting(false);
     }

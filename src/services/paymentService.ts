@@ -5,6 +5,7 @@
 
 import { db, doc, setDoc, getDocs, collection, query, where, orderBy, updateDoc } from '../lib/firebase';
 import { PaymentOrder, PaymentTransaction, ResourceTier, BillingCycle } from '../types';
+import { safeFetchJson } from '../lib/utils';
 
 export interface CreateOrderParams {
   plan: ResourceTier;
@@ -35,14 +36,13 @@ export interface VerifyPaymentParams {
  * Creates a payment order through the backend proxy.
  */
 export async function createPaymentOrder(params: CreateOrderParams): Promise<PaymentOrder> {
-  const response = await fetch('/api/payments/create-order', {
+  const data = await safeFetchJson<{ success: boolean; order: PaymentOrder; error?: string }>('/api/payments/create-order', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params)
   });
 
-  const data = await response.json();
-  if (!response.ok || !data.success) {
+  if (!data.success) {
     throw new Error(data.error || 'Failed to initialize payment order');
   }
 
@@ -54,14 +54,13 @@ export async function createPaymentOrder(params: CreateOrderParams): Promise<Pay
  */
 export async function verifyAndFinalizePayment(params: VerifyPaymentParams): Promise<PaymentTransaction> {
   // 1. Verify with server
-  const response = await fetch('/api/payments/verify', {
+  const data = await safeFetchJson<{ success: boolean; transaction: PaymentTransaction; error?: string }>('/api/payments/verify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params)
   });
 
-  const data = await response.json();
-  if (!response.ok || !data.success) {
+  if (!data.success) {
     throw new Error(data.error || 'Cryptographic payment verification failed');
   }
 

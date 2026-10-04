@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, loadItem, saveItem } from '../lib/utils';
+import { cn, loadItem, saveItem, safeFetchJson } from '../lib/utils';
 import { getSyllabusAggregateStats } from '../utils/masteryHelper';
 import PlannerChat from './PlannerChat';
 import FocusTimerModal from './FocusTimerModal';
@@ -132,7 +132,7 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
       const mistakes = loadItem<any[]>('vidypath_mistakes_v1', []).slice(0, 8); // Top recent mistakes
       const liveClasses = loadItem<any[]>('vidyaguru_live_classes', []);
       
-      const response = await fetch('/api/generate-planner', {
+      const data = await safeFetchJson('/api/generate-planner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -145,10 +145,6 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
           examDates
         })
       });
-      
-      if (!response.ok) throw new Error('Failed to generate planner');
-      
-      const data = await response.json();
       
       if (data && data.weeklyPlan) {
         // Normalize task completion status from existing plan if any

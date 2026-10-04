@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { loadItem } from '../lib/utils';
+import { loadItem, safeFetchJson } from '../lib/utils';
 
 function getStoredClass(): string {
   try {
@@ -32,7 +32,7 @@ CRITICAL STYLE & FORMATTING RULES:
 
   // Always use our secure backend endpoint
   try {
-    const response = await fetch('/api/chat', {
+    const data = await safeFetchJson<{ text: string }>('/api/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -40,13 +40,6 @@ CRITICAL STYLE & FORMATTING RULES:
       body: JSON.stringify({ prompt: finalPrompt, image }),
     });
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      const msg = data.error || data.message || `Server error (${response.status})`;
-      throw new Error(msg);
-    }
-
-    const data = await response.json();
     if (!data || typeof data.text !== 'string') {
       throw new Error('Invalid response structure received from AI server.');
     }
@@ -188,7 +181,7 @@ Student's work is provided as an image.`;
 
 async function getAIResponseWithImage(prompt: string, base64Image: string): Promise<string> {
   try {
-    const response = await fetch('/api/chat', {
+    const data = await safeFetchJson<{ text: string }>('/api/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -196,12 +189,6 @@ async function getAIResponseWithImage(prompt: string, base64Image: string): Prom
       body: JSON.stringify({ prompt, image: base64Image }),
     });
 
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || `Server error: ${response.status}`);
-    }
-
-    const data = await response.json();
     return data.text || '';
   } catch (error) {
     console.error("AI Image evaluation failed:", error);
@@ -492,7 +479,7 @@ export async function evaluateQBankAnswerWithImage(
   }
 
   try {
-    const response = await fetch('/api/check-answer-image', {
+    return await safeFetchJson<{ feedback: string; score: number; isCorrect: boolean }>('/api/check-answer-image', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -504,13 +491,6 @@ export async function evaluateQBankAnswerWithImage(
         image: base64Image
       }),
     });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || `Server error: ${response.status}`);
-    }
-
-    return await response.json();
   } catch (error: any) {
     console.warn('Failed to evaluate image answer on server:', error.message || error);
     return {
