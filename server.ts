@@ -13,7 +13,7 @@ if (!process.env.APP_URL) {
 
 import { GoogleGenAI, Type } from "@google/genai";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 
 dotenv.config();
 
@@ -31,11 +31,21 @@ dotenv.config();
 
   app.use(express.json({ limit: "15mb" }));
 
+  // In serverless functions req.ip can be undefined, which would put every visitor in one
+  // shared rate-limit bucket. Fall back to the client IP header Netlify forwards.
+  function clientKey(req: express.Request): string {
+    const forwarded = req.headers["x-nf-client-connection-ip"] || req.headers["x-forwarded-for"];
+    const headerIp = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
+    return ipKeyGenerator(req.ip || headerIp || "unknown");
+  }
+
   const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 300, // limit each IP to 300 requests per windowMs
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: clientKey,
+    validate: { ip: false },
     message: { error: "Too many requests from this IP, please try again after a few minutes." }
   });
 
@@ -45,6 +55,8 @@ dotenv.config();
     max: 80, // limit each IP to 80 generation requests per 5 minutes
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: clientKey,
+    validate: { ip: false },
     message: { error: "AI request rate limit reached. Please wait a moment before submitting another question." }
   });
 
@@ -52,19 +64,26 @@ dotenv.config();
   app.use("/api/chat", aiLimiter);
   app.use("/api/check-answer-image", aiLimiter);
 
+  function hasGeminiCredentials() {
+    return Boolean(process.env.GEMINI_API_KEY || process.env.NETLIFY_AI_GATEWAY_KEY);
+  }
+
   function getGeminiClient() {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error("GEMINI_API_KEY environment variable is required");
+    // Prefer an explicitly configured Gemini key; otherwise route through Netlify AI Gateway
+    if (process.env.GEMINI_API_KEY) {
+      const baseUrl = process.env.GOOGLE_GEMINI_BASE_URL?.replace(/\/$/, '');
+      return new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        ...(baseUrl ? { httpOptions: { baseUrl } } : {}),
+      });
     }
-    return new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        }
-      }
-    });
+    if (process.env.NETLIFY_AI_GATEWAY_KEY && process.env.NETLIFY_AI_GATEWAY_BASE_URL) {
+      return new GoogleGenAI({
+        apiKey: process.env.NETLIFY_AI_GATEWAY_KEY,
+        httpOptions: { baseUrl: process.env.NETLIFY_AI_GATEWAY_BASE_URL.replace(/\/$/, '') },
+      });
+    }
+    throw new Error("GEMINI_API_KEY environment variable is required");
   }
 
   async function generateContentWithRetry(
@@ -81,9 +100,10 @@ dotenv.config();
       requestedModel.startsWith("gemini-1.5") ||
       requestedModel === "gemini-pro";
 
-    const candidateModels = isDeprecated
-      ? ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
-      : [requestedModel, "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+    // Fallback order favours fast, reliably available models so a busy primary model
+    // doesn't push the request past the serverless function time limit
+    const fallbackModels = ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
+    const candidateModels = isDeprecated ? fallbackModels : [requestedModel, ...fallbackModels];
 
     // Deduplicate models to try
     const modelsToTry = Array.from(new Set(candidateModels));
@@ -129,12 +149,21 @@ dotenv.config();
             break;
           }
 
-          // Only truly transient 503 / network timeouts get retried on the same model
-          const isTransient =
+          // Overloaded model (503 "high demand"): switching models is much faster than waiting it out
+          const isOverloaded =
             error.status === 503 ||
-            error.status === 408 ||
-            error.message?.includes("503") ||
-            error.message?.includes("UNAVAILABLE");
+            errStr.includes("503") ||
+            errStr.includes("unavailable") ||
+            errStr.includes("high demand") ||
+            errStr.includes("overloaded");
+
+          if (isOverloaded) {
+            console.warn(`Model ${modelName} is overloaded (503). Immediately falling back to next candidate.`);
+            break;
+          }
+
+          // Only network timeouts get retried on the same model
+          const isTransient = error.status === 408;
 
           if (isTransient && attempt < maxRetries) {
             console.warn(`Gemini API error for model ${modelName} (attempt ${attempt}/${maxRetries}): ${error.message || error}. Retrying in ${delay}ms...`);
@@ -621,7 +650,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     const errors: string[] = [];
 
     // 1. Try Gemini (Primary)
-    if (process.env.GEMINI_API_KEY) {
+    if (hasGeminiCredentials()) {
       try {
         const ai = getGeminiClient();
         const parts: any[] = [];
@@ -689,13 +718,13 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     console.error('All AI providers failed or are unconfigured. Errors:', errors);
 
     // If both Gemini and Groq were attempted and failed, or if no API keys are set
-    if (!process.env.GEMINI_API_KEY && groqKeys.length === 0) {
+    if (!hasGeminiCredentials() && groqKeys.length === 0) {
       return res.status(503).json({
         error: "AI service is unconfigured. Please ensure GEMINI_API_KEY is configured in your server environment."
       });
     }
 
-    if (image && !process.env.GEMINI_API_KEY) {
+    if (image && !hasGeminiCredentials()) {
       return res.status(503).json({
         error: "Image question evaluation requires GEMINI_API_KEY to be configured in server environment."
       });
@@ -723,7 +752,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     }
 
     // Gemini check
-    if (process.env.GEMINI_API_KEY) {
+    if (hasGeminiCredentials()) {
       try {
         const ai = getGeminiClient();
         const testRes = await generateContentWithRetry(ai, {
