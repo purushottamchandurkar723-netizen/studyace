@@ -52,8 +52,44 @@ dotenv.config();
   app.use("/api/chat", aiLimiter);
   app.use("/api/check-answer-image", aiLimiter);
 
+  function getGeminiApiKey(): string | undefined {
+    return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+  }
+
+  function getGroqApiKeys(): string[] {
+    // Explicit priority order requested by user:
+    // GROQ_API_KEY_5, GROQ_API_KEY_2, GROQ_API_KEY_3, GROQ_API_KEY_4, followed by GROQ_API_KEY, and any others
+    const priorityNames = [
+      'GROQ_API_KEY_5',
+      'GROQ_API_KEY_2',
+      'GROQ_API_KEY_3',
+      'GROQ_API_KEY_4',
+      'GROQ_API_KEY'
+    ];
+
+    const orderedKeys: string[] = [];
+    for (const name of priorityNames) {
+      const val = process.env[name];
+      if (val && val.trim() && !orderedKeys.includes(val.trim())) {
+        orderedKeys.push(val.trim());
+      }
+    }
+
+    // Include any additional GROQ_API_KEY_* variables if present
+    for (const k of Object.keys(process.env)) {
+      if (k.startsWith('GROQ_API_KEY') && !priorityNames.includes(k)) {
+        const val = process.env[k];
+        if (val && val.trim() && !orderedKeys.includes(val.trim())) {
+          orderedKeys.push(val.trim());
+        }
+      }
+    }
+
+    return orderedKeys;
+  }
+
   function getGeminiClient() {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = getGeminiApiKey();
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY environment variable is required");
     }
@@ -151,18 +187,15 @@ dotenv.config();
   }
 
   async function getGroqResponse(prompt: string) {
-    const keys = Object.keys(process.env)
-      .filter(k => k.startsWith('GROQ_API_KEY'))
-      .map(k => process.env[k])
-      .filter(Boolean) as string[];
+    const keys = getGroqApiKeys();
 
     if (keys.length === 0) throw new Error('Groq API Key missing');
     
     // Pool of supported models on Groq in priority order
     const groqCandidateModels = [
-      'qwen/qwen3.8-27b',
-      'openai/gpt-oss-120b',
       'openai/gpt-oss-20b',
+      'openai/gpt-oss-120b',
+      'qwen/qwen3.8-27b',
       'llama-3.3-70b-versatile'
     ];
 
@@ -621,7 +654,8 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     const errors: string[] = [];
 
     // 1. Try Gemini (Primary)
-    if (process.env.GEMINI_API_KEY) {
+    const geminiKey = getGeminiApiKey();
+    if (geminiKey) {
       try {
         const ai = getGeminiClient();
         const parts: any[] = [];
@@ -668,10 +702,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     }
 
     // 2. Try Groq (Fallback) - Only for text requests since standard Groq model is text-only
-    const groqKeys = Object.keys(process.env)
-      .filter(k => k.startsWith('GROQ_API_KEY'))
-      .map(k => process.env[k])
-      .filter(Boolean);
+    const groqKeys = getGroqApiKeys();
 
     if (groqKeys.length > 0 && !image) {
       try {
@@ -689,13 +720,13 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     console.error('All AI providers failed or are unconfigured. Errors:', errors);
 
     // If both Gemini and Groq were attempted and failed, or if no API keys are set
-    if (!process.env.GEMINI_API_KEY && groqKeys.length === 0) {
+    if (!geminiKey && groqKeys.length === 0) {
       return res.status(503).json({
-        error: "AI service is unconfigured. Please ensure GEMINI_API_KEY is configured in your server environment."
+        error: "AI service is unconfigured. Please ensure GEMINI_API_KEY or GROQ_API_KEY is configured in your server environment."
       });
     }
 
-    if (image && !process.env.GEMINI_API_KEY) {
+    if (image && !geminiKey) {
       return res.status(503).json({
         error: "Image question evaluation requires GEMINI_API_KEY to be configured in server environment."
       });
@@ -709,21 +740,23 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
 
   app.get("/api/test-keys", async (req, res) => {
     const results: any = {};
+    const groqKeys = getGroqApiKeys();
     
     // Check Groq
-    if (process.env.GROQ_API_KEY) {
+    if (groqKeys.length > 0) {
       try {
         await getGroqResponse("Say 'ok'");
-        results.groq = { status: 'ok' };
+        results.groq = { status: 'ok', keyCount: groqKeys.length };
       } catch (e: any) {
-        results.groq = { status: 'error', message: e.message };
+        results.groq = { status: 'error', message: e.message, keyCount: groqKeys.length };
       }
     } else {
-      results.groq = { status: 'missing' };
+      results.groq = { status: 'missing', keyCount: 0 };
     }
 
     // Gemini check
-    if (process.env.GEMINI_API_KEY) {
+    const geminiKey = getGeminiApiKey();
+    if (geminiKey) {
       try {
         const ai = getGeminiClient();
         const testRes = await generateContentWithRetry(ai, {
@@ -791,7 +824,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
       return res.json(getFallbackNews());
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = getGeminiApiKey();
     if (!apiKey) {
       return res.json(getFallbackNews());
     }
