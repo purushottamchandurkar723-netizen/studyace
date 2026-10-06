@@ -541,7 +541,7 @@ export default function ChapterResourcesTab({
                   {previewItem.fileSize || 'Standard Size'} {previewItem.pages ? `• ${previewItem.pages} Pages` : ''}
                 </span>
                 <span className="text-[10px] text-ink3 font-medium">
-                  By {previewItem.authorName || 'Vidya Prabhat Faculty'}
+                  By {previewItem.authorName || 'Padhlo Faculty'}
                 </span>
               </div>
 

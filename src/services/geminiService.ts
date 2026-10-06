@@ -89,6 +89,19 @@ function getLanguageInstruction(subjectLabel: string): string {
 }
 
 export async function fetchQuestionsFromAI(subjectLabel: string, chapterName: string, topic?: string): Promise<any[]> {
+  const cacheKey = `quiz_cache_${getStoredClass()}_${subjectLabel}_${chapterName}_${topic || 'all'}`.replace(/[\s\W]+/g, '_');
+  try {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    // Ignore localStorage parse errors
+  }
+
   const topicStr = topic ? `specifically from the sub-topic "${topic}"` : '';
   const langInstr = getLanguageInstruction(subjectLabel);
   const prompt = `You are a ${getStoredClass()} teacher. Generate 5 MCQ questions from the given subject, chapter, and topic. Make them syllabus appropriate.
@@ -108,7 +121,13 @@ Return ONLY a valid JSON array with no extra text:
     const s = jt.indexOf('[');
     const e = jt.lastIndexOf(']');
     if (s === -1 || e === -1) throw new Error('Invalid JSON format from AI');
-    return JSON.parse(jt.slice(s, e + 1));
+    const parsed = JSON.parse(jt.slice(s, e + 1));
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify(parsed));
+    } catch (e) {
+      // Ignore quota errors
+    }
+    return parsed;
   } catch (error) {
     console.error('Failed to fetch questions:', error);
     throw error;

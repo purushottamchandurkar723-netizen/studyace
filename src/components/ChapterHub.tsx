@@ -2267,7 +2267,7 @@ Return ONLY valid JSON (no markdown, no extra text):
                             </div>
                             <h3 className="font-extrabold text-xl tracking-tight text-ink font-display">Modern Chapter Notes & Study Guides</h3>
                             <p className="text-[12px] text-ink2 leading-relaxed">
-                              Vidya Prabhat core collections (comprehensive chapter booklets, visual formula sheets, mnemonics tricks, and textbook summaries) are being configured specifically for <strong>{selectedClass}</strong>.
+                              Padhlo core collections (comprehensive chapter booklets, visual formula sheets, mnemonics tricks, and textbook summaries) are being configured specifically for <strong>{selectedClass}</strong>.
                             </p>
                           </div>
                         </div>
@@ -3226,7 +3226,7 @@ Return ONLY valid JSON (no markdown, no extra text):
                       {formulasLoading ? (
                         <div className="py-12 text-center space-y-4">
                           <RefreshCw className="w-8 h-8 animate-spin mx-auto text-orange" />
-                          <div className="text-xs font-black uppercase tracking-wider text-ink3">Vidya Prabhat is compiling formula sheet...</div>
+                          <div className="text-xs font-black uppercase tracking-wider text-ink3">Padhlo is compiling formula sheet...</div>
                           <p className="text-[11px] text-ink2 max-w-xs mx-auto">Retrieving equations, balanced chemical equations, or core grammatical rules customized for <b>{selectedCh}</b>.</p>
                         </div>
                       ) : formulas.length === 0 ? (

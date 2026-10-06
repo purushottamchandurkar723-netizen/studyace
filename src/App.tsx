@@ -146,7 +146,7 @@ function AppInner() {
             referrerPolicy="no-referrer"
           />
           <div className="space-y-1.5">
-            <h1 className="text-2xl font-display text-ink leading-tight">Vidya Prabhat</h1>
+            <h1 className="text-2xl font-display text-ink leading-tight">Padhlo</h1>
             <p className="text-[10px] uppercase tracking-widest font-black text-ink3">Loading student session...</p>
           </div>
         </div>
@@ -292,7 +292,7 @@ function AppInner() {
           <div className="bg-surface max-w-md w-full rounded-[40px] border border-border p-8 shadow-2xl relative text-center space-y-6 animate-scaleIn">
             <div className="flex flex-col items-center gap-2">
               <span className="text-4xl animate-bounce">🎒</span>
-              <h3 className="text-xl font-display font-black tracking-tight text-ink mt-2">Welcome to Vidya Prabhat!</h3>
+              <h3 className="text-xl font-display font-black tracking-tight text-ink mt-2">Welcome to Padhlo!</h3>
               <p className="text-xs text-ink3 max-w-xs leading-relaxed">Let's set up your personalized learning dashboard first. Ready to master your syllabus?</p>
             </div>
 

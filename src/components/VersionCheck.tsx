@@ -44,7 +44,7 @@ export default function VersionCheck() {
           
           <h1 className="text-2xl font-display font-black text-ink mb-2">Update Required</h1>
           <p className="text-sm font-semibold text-ink2 mb-6">
-            {versionSettings.updateMessage || 'A critical update is required to continue using Vidya Prabhat.'}
+            {versionSettings.updateMessage || 'A critical update is required to continue using Padhlo.'}
           </p>
 
           <div className="bg-surface rounded-2xl p-4 mb-8 text-left border border-border">

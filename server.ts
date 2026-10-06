@@ -105,20 +105,22 @@ dotenv.config();
   async function generateContentWithRetry(
     aiClient: any,
     params: { model: string; contents: any; config?: any },
-    maxRetries = 2
+    maxRetries = 1
   ) {
-    // Proactively filter out deprecated models (gemini-2.0-flash, gemini-1.5-flash, etc.)
-    // and prioritize active models supported by the @google/genai SDK
     const requestedModel = params.model;
-    const isDeprecated = 
-      !requestedModel ||
-      requestedModel.startsWith("gemini-2.0") ||
-      requestedModel.startsWith("gemini-1.5") ||
-      requestedModel === "gemini-pro";
 
-    const candidateModels = isDeprecated
-      ? ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
-      : [requestedModel, "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+    // Prioritize fastest low-latency models first:
+    // gemini-2.5-flash is ultra-fast (~1s), then gemini-3.1-flash-lite, then gemini-flash-latest, and gemini-3.8-flash
+    const candidateModels = [
+      "gemini-2.5-flash",
+      "gemini-3.1-flash-lite",
+      "gemini-flash-latest",
+      "gemini-3.8-flash"
+    ];
+
+    if (requestedModel && !requestedModel.startsWith("gemini-2.0") && !requestedModel.startsWith("gemini-1.5") && requestedModel !== "gemini-pro" && requestedModel !== "gemini-3.8-flash") {
+      candidateModels.unshift(requestedModel);
+    }
 
     // Deduplicate models to try
     const modelsToTry = Array.from(new Set(candidateModels));
@@ -127,57 +129,41 @@ dotenv.config();
 
     for (const modelName of modelsToTry) {
       const currentParams = { ...params, model: modelName };
-      let delay = 500;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           console.log(`Executing generateContent on model: ${modelName} (attempt ${attempt}/${maxRetries})`);
-          return await aiClient.models.generateContent(currentParams);
+          
+          // Enforce 10-second timeout per attempt to prevent hanging
+          const generatePromise = aiClient.models.generateContent(currentParams);
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`Timeout: ${modelName} took longer than 10s`)), 10000)
+          );
+
+          return await Promise.race([generatePromise, timeoutPromise]);
         } catch (error: any) {
           lastError = error;
           const errStr = (error.message || String(error) || "").toLowerCase();
 
-          // 404 NOT_FOUND: model is deprecated, missing, or unsupported.
-          // Never retry this model; skip directly to next model in the pool.
-          const isNotFound =
+          // 404 NOT_FOUND, 503 UNAVAILABLE, or Timeout: instantly skip to next model
+          const shouldFailover =
             error.status === 404 ||
-            errStr.includes("not found") ||
-            errStr.includes("not_found") ||
-            errStr.includes("no longer available") ||
-            errStr.includes("is not supported for generatecontent");
-
-          if (isNotFound) {
-            console.warn(`Model ${modelName} is not available (404/unsupported). Immediately falling back to next candidate.`);
-            break;
-          }
-
-          // Quota exhaustion or rate limits (429): Fail fast to next model
-          const isQuotaOrRateLimit =
             error.status === 429 ||
+            error.status === 503 ||
+            errStr.includes("not found") ||
             errStr.includes("quota") ||
             errStr.includes("exhausted") ||
-            errStr.includes("limit") ||
-            errStr.includes("resource_exhausted") ||
-            errStr.includes("resource exhausted");
+            errStr.includes("high demand") ||
+            errStr.includes("unavailable") ||
+            errStr.includes("timeout");
 
-          if (isQuotaOrRateLimit) {
-            console.warn(`Model ${modelName} quota/rate limit exceeded (429). Instantly falling back to next candidate.`);
+          if (shouldFailover) {
+            console.warn(`Model ${modelName} failed or took too long (${error.message || error}). Instantly failing over to next model candidate.`);
             break;
           }
 
-          // Only truly transient 503 / network timeouts get retried on the same model
-          const isTransient =
-            error.status === 503 ||
-            error.status === 408 ||
-            error.message?.includes("503") ||
-            error.message?.includes("UNAVAILABLE");
-
-          if (isTransient && attempt < maxRetries) {
-            console.warn(`Gemini API error for model ${modelName} (attempt ${attempt}/${maxRetries}): ${error.message || error}. Retrying in ${delay}ms...`);
-            await new Promise(resolve => setTimeout(resolve, delay));
-            delay *= 2;
-          } else {
+          if (attempt >= maxRetries) {
             console.warn(`Model ${modelName} failed. Error: ${error.message || error}`);
-            break; // Break the retry loop for this model, fallback to next model
+            break;
           }
         }
       }
@@ -190,12 +176,11 @@ dotenv.config();
 
     if (keys.length === 0) throw new Error('Groq API Key missing');
     
-    // Pool of supported models on Groq in priority order
+    // Pool of supported active models on Groq in priority order (ultra-fast first)
     const groqCandidateModels = [
-      'openai/gpt-oss-20b',
-      'openai/gpt-oss-120b',
       'qwen/qwen3.8-27b',
-      'llama-3.3-70b-versatile'
+      'openai/gpt-oss-20b',
+      'openai/gpt-oss-120b'
     ];
 
     let lastError: any = null;
@@ -215,7 +200,7 @@ dotenv.config();
               messages: [{ role: 'user', content: prompt }],
               temperature: 0.4
             }),
-            signal: AbortSignal.timeout(12000)
+            signal: AbortSignal.timeout(7000)
           });
           
           const data: any = await response.json();

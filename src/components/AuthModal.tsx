@@ -119,7 +119,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
           />
           <div>
             <h3 className="text-xl font-display tracking-tight text-ink">
-              {isSignUp ? 'Create Student Account' : 'Vidya Prabhat'}
+              {isSignUp ? 'Create Student Account' : 'Padhlo'}
             </h3>
             <p className="text-[10px] text-ink2 uppercase font-black tracking-widest mt-0.5">
               {isSignUp ? 'Learn • Practice • Master' : 'Learn • Practice • Master'}
@@ -290,7 +290,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         {/* Footer toggling */}
         <div className="text-center pt-2">
           <p className="text-xs text-ink3 font-medium">
-            {isSignUp ? 'Already registered?' : "First time using Vidya Prabhat?"}{' '}
+            {isSignUp ? 'Already registered?' : "First time using Padhlo?"}{' '}
             <button
               onClick={() => {
                 setError(null);

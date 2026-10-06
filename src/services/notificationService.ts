@@ -30,7 +30,7 @@ const DEFAULT_ANNOUNCEMENTS: AppNotification[] = [
     targetAudience: 'all',
     actionUrl: 'sample-papers',
     actionLabel: 'View Question Bank',
-    senderName: 'Vidya Prabhat Academic Board',
+    senderName: 'Padhlo Academic Board',
     senderRole: 'owner',
     createdAt: new Date(Date.now() - 3600000 * 24 * 2).toISOString()
   },

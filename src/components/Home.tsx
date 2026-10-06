@@ -710,7 +710,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
               <Sparkles className="w-4 h-4 text-orange" />
             </div>
             <div>
-              <h3 className="text-xs font-black uppercase tracking-wider text-ink">Ask Vidya Prabhat AI</h3>
+              <h3 className="text-xs font-black uppercase tracking-wider text-ink">Ask Padhlo AI</h3>
               <p className="text-[11px] text-ink3">Instant NCERT-aligned explanations, formula breakdowns & doubts</p>
             </div>
           </div>
@@ -1364,7 +1364,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
 
       <footer className="lg:hidden pt-12 pb-4 text-center border-t border-border">
         <p className="text-[10px] font-bold text-ink3 uppercase tracking-widest">
-          Made with ❤️ for {selectedClass.includes('CBSE') ? selectedClass : `CBSE ${selectedClass}`} students · Vidya Prabhat v6.0
+          Made with ❤️ for {selectedClass.includes('CBSE') ? selectedClass : `CBSE ${selectedClass}`} students · Padhlo v6.0
         </p>
       </footer>
 
@@ -1518,7 +1518,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
                     <span className="text-green-600 flex items-center gap-1 font-bold">● Ready</span>
                   </div>
                   <p className="text-xs text-ink2 leading-relaxed">
-                    Vidya Prabhat core collections (lectures, notes, mock question banks, tests) are configured and secured inside the database metadata for <strong>{selectedClass}</strong>. 
+                    Padhlo core collections (lectures, notes, mock question banks, tests) are configured and secured inside the database metadata for <strong>{selectedClass}</strong>. 
                   </p>
                   
                   {/* Status checklist */}

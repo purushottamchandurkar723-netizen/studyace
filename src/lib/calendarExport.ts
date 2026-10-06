@@ -26,10 +26,10 @@ export function exportTasksToICalendar(tasks: CalendarTaskExport[], filename = '
   let icsContent = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Vidya Prabhat//Study Planner 2026//EN',
+    'PRODID:-//Padhlo//Study Planner 2026//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:Vidya Prabhat Study Schedule',
+    'X-WR-CALNAME:Padhlo Study Schedule',
     'X-WR-TIMEZONE:Asia/Kolkata',
   ];
 
@@ -43,17 +43,17 @@ export function exportTasksToICalendar(tasks: CalendarTaskExport[], filename = '
 
     icsContent.push(
       'BEGIN:VEVENT',
-      `UID:vidyaprabhat-${t.id}-${startDate.getTime()}@vidyaprabhat.app`,
+      `UID:padhlo-${t.id}-${startDate.getTime()}@padhlo.app`,
       `DTSTAMP:${formatICSDate(now)}`,
       `DTSTART:${formatICSDate(startDate)}`,
       `DTEND:${formatICSDate(endDate)}`,
-      `SUMMARY:📚 [Vidya Prabhat] ${t.subject}: ${t.title}`,
-      `DESCRIPTION:${t.description || 'Targeted study session from your Vidya Prabhat adaptive planner.'}`,
+      `SUMMARY:📚 [Padhlo] ${t.subject}: ${t.title}`,
+      `DESCRIPTION:${t.description || 'Targeted study session from your Padhlo adaptive planner.'}`,
       'STATUS:CONFIRMED',
       'BEGIN:VALARM',
       'TRIGGER:-PT15M',
       'ACTION:DISPLAY',
-      'DESCRIPTION:Reminder: Time to study with Vidya Prabhat!',
+      'DESCRIPTION:Reminder: Time to study with Padhlo!',
       'END:VALARM',
       'END:VEVENT'
     );
