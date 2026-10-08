@@ -181,3 +181,60 @@ export interface AppNotification {
   createdAt: string;
   read?: boolean;
 }
+
+export type BatchCategory = 'basic' | 'standard' | 'advanced';
+
+export interface BatchPricing {
+  basic: number;
+  standard: number;
+  advanced: number;
+}
+
+export interface BatchItem {
+  id: string;
+  name: string;
+  code: string;
+  targetClass: string; // e.g. 'CBSE Class 10'
+  description: string;
+  academicYear: string; // e.g. '2025-2026'
+  startDate?: string;
+  endDate?: string;
+  isActive: boolean;
+  pricing: BatchPricing;
+  enrolledCount?: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface TierEntitlements {
+  // Video & Classes
+  recordedLectures: boolean;
+  liveClasses: boolean;
+  livePolls: boolean;
+  // Notes & Resources
+  chapterNotes: boolean;
+  handwrittenTopperNotes: boolean;
+  formulaSheets: boolean;
+  // Question & Tests
+  dailyDPP: boolean;
+  dailyDPPLimit: number; // e.g. 5, 15, -1 for unlimited
+  pyqBankSolutions: boolean;
+  mockBoardTests: boolean;
+  mockTestsLimit: number; // e.g. 1, 5, 15
+  // Doubt & Mentorship
+  aiDoubtSolver: boolean;
+  aiDoubtsDailyLimit: number; // e.g. 10, 50, -1 for unlimited
+  teacherSaarthiDesk: boolean; // 1-on-1 teacher doubt queue
+  // Guidance
+  parentWeeklyWhatsAppReport: boolean;
+  adaptivePlanner: boolean;
+}
+
+export interface TierPermissionsConfig {
+  basic: TierEntitlements;
+  standard: TierEntitlements;
+  advanced: TierEntitlements;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+

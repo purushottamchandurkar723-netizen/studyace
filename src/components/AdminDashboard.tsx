@@ -11,10 +11,12 @@ import {
   ArrowLeft, Brain, Users, BarChart2, Calendar, ClipboardList, Video, 
   CheckCircle2, AlertTriangle, ShieldCheck, Database, RefreshCw, 
   Flame, BookOpen, Clock, Activity, Settings, TrendingUp, Info,
-  Mail, Sparkles, Image as ImageIcon, Eye, X, Plus, Trash, Check, 
-  UserCheck, GraduationCap, ShieldAlert, Award, Download, Server, FolderOpen, CreditCard
+  Mail, Sparkles, Image as ImageIcon, Eye, X, Plus, Trash, Check, Edit,
+  UserCheck, GraduationCap, ShieldAlert, Award, Download, Server, FolderOpen, CreditCard,
+  Layers
 } from 'lucide-react';
 import AdminResourceManager from './AdminResourceManager';
+import BatchTierManager from './BatchTierManager';
 import { getAdminPaymentsOverview, printTaxInvoice } from '../services/paymentService';
 import { cn } from '../lib/utils';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, PieChart as RechartsPieChart, Pie, Cell, BarChart as RechartsBarChart, Bar, Legend } from 'recharts';
@@ -41,18 +43,41 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     return () => unsub();
   }, []);
   
-  const handleAddResource = async (id: string, currentResources: any[] = []) => {
-    const title = window.prompt("Enter resource title (e.g. PDF Notes):");
-    if (!title) return;
-    const url = window.prompt("Enter resource URL:");
-    if (!url) return;
+  const [resourceModalClassId, setResourceModalClassId] = useState<string | null>(null);
+  const [resourceModalTitle, setResourceModalTitle] = useState('');
+  const [resourceModalUrl, setResourceModalUrl] = useState('');
+
+  const handleSaveClassResource = async () => {
+    if (!resourceModalClassId) return;
+    if (!resourceModalTitle.trim() || !resourceModalUrl.trim()) {
+      showToast('⚠️ Please enter both title and URL.');
+      return;
+    }
+    const targetClass = liveClassesList.find(c => c.id === resourceModalClassId);
+    const current = targetClass?.resources || [];
     try {
-      const updated = [...currentResources, { id: Date.now().toString(), title, url }];
-      await updateDoc(doc(db, 'liveClasses', id), { resources: updated });
+      const updated = [...current, { id: Date.now().toString(), title: resourceModalTitle.trim(), url: resourceModalUrl.trim() }];
+      await updateDoc(doc(db, 'liveClasses', resourceModalClassId), { resources: updated });
       showToast('Resource added successfully!');
-    } catch(e) {
+      setResourceModalClassId(null);
+      setResourceModalTitle('');
+      setResourceModalUrl('');
+    } catch (e) {
       console.error(e);
       showToast('Failed to add resource.');
+    }
+  };
+
+  const handleRemoveClassResource = async (classId: string, resourceId: string) => {
+    const targetClass = liveClassesList.find(c => c.id === classId);
+    const current = targetClass?.resources || [];
+    try {
+      const updated = current.filter((r: any) => r.id !== resourceId);
+      await updateDoc(doc(db, 'liveClasses', classId), { resources: updated });
+      showToast('🗑️ Resource removed.');
+    } catch (e) {
+      console.error(e);
+      showToast('Failed to remove resource.');
     }
   };
 
@@ -301,6 +326,23 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     }
   };
 
+  const handleUpdateBatchTier = async (targetUid: string, nextBatchTier: 'basic' | 'standard' | 'advanced', batchName?: string) => {
+    try {
+      const userRef = doc(db, 'users', targetUid);
+      await setDoc(userRef, { 
+        batchTier: nextBatchTier,
+        batchName: batchName || 'CBSE Class 10 Toppers 2026',
+        plan: nextBatchTier === 'advanced' ? 'infinity' : nextBatchTier === 'standard' ? 'pro' : 'free',
+        updatedAt: new Date().toISOString() 
+      }, { merge: true });
+      showToast(`⚡ Student tier upgraded to ${nextBatchTier.toUpperCase()}!`);
+      fetchUsers();
+    } catch (err) {
+      console.error(err);
+      showToast("❌ Tier update failed.");
+    }
+  };
+
   // Create and Register a New Teacher
   const handleCreateTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -380,9 +422,81 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     }
   };
 
+  const [editingLectureId, setEditingLectureId] = useState<string | null>(null);
+  const [editingTestId, setEditingTestId] = useState<string | null>(null);
+
+  // Edit User State
+  const [editingUser, setEditingUser] = useState<any | null>(null);
+  const [editUserName, setEditUserName] = useState('');
+  const [editUserRole, setEditUserRole] = useState<'student' | 'teacher' | 'tester'>('student');
+  const [editUserPlan, setEditUserPlan] = useState<'free' | 'pro' | 'premium' | 'infinity'>('free');
+  const [editUserClass, setEditUserClass] = useState('CBSE Class 10');
+
+  // Edit Scheduled Class State
+  const [editingClass, setEditingClass] = useState<any | null>(null);
+  const [editClassTopic, setEditClassTopic] = useState('');
+  const [editClassTime, setEditClassTime] = useState('');
+  const [editClassSubject, setEditClassSubject] = useState('science');
+  const [editClassDuration, setEditClassDuration] = useState('60m');
+
+  const openEditUser = (usr: any) => {
+    setEditingUser(usr);
+    setEditUserName(usr.name || '');
+    setEditUserRole(usr.role || 'student');
+    setEditUserPlan(usr.plan || 'free');
+    setEditUserClass(usr.class || 'CBSE Class 10');
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    try {
+      await updateDoc(doc(db, 'users', editingUser.id), {
+        name: editUserName.trim(),
+        role: editUserRole,
+        plan: editUserPlan,
+        class: editUserClass,
+        updatedAt: new Date().toISOString()
+      });
+      showToast("✏️ Candidate profile updated successfully!");
+      setEditingUser(null);
+      fetchUsers();
+    } catch (err: any) {
+      showToast("❌ Error: " + (err.message || err));
+    }
+  };
+
+  const openEditClass = (cls: any) => {
+    setEditingClass(cls);
+    setEditClassTopic(cls.topic || '');
+    setEditClassTime(cls.time || '');
+    setEditClassSubject(cls.subject || 'science');
+    setEditClassDuration(cls.duration || '60m');
+  };
+
+  const handleSaveClass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingClass) return;
+    if (!editClassTopic.trim() || !editClassTime.trim()) {
+      showToast("⚠️ Topic and time are required.");
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'liveClasses', editingClass.id), {
+        topic: editClassTopic.trim(),
+        time: editClassTime.trim(),
+        subject: editClassSubject,
+        duration: editClassDuration || '60m'
+      });
+      showToast("✏️ Scheduled lecture updated successfully!");
+      setEditingClass(null);
+    } catch (err: any) {
+      showToast("❌ Failed to update lecture: " + (err.message || err));
+    }
+  };
+
   // Delete user account profile
   const handleDeleteUser = async (targetUid: string) => {
-    if (!window.confirm("Are you sure you want to permanently delete this student profile?")) return;
     try {
       await deleteDoc(doc(db, 'users', targetUid));
       showToast("🗑️ Student profile deleted.");
@@ -392,24 +506,61 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     }
   };
 
+  // Edit lecture
+  const handleEditLecture = (l: any) => {
+    setEditingLectureId(l.id);
+    setLectureTitle(l.title || '');
+    setLectureDesc(l.description || '');
+    setLectureSubject(l.subject || 'science');
+    setLectureChapter(l.chapter || '');
+    setLectureVideoUrl(l.videoUrl || '');
+    setActiveTab('upload-lecture');
+    showToast(`✏️ Editing lecture: "${l.title}"`);
+  };
+
   // Delete lecture
   const handleDeleteLecture = async (id: string) => {
-    if (!window.confirm("Remove this lecture link?")) return;
     try {
       await deleteDoc(doc(db, 'lectures', id));
       showToast("🗑️ Lecture removed.");
+      if (editingLectureId === id) {
+        setEditingLectureId(null);
+        setLectureTitle('');
+        setLectureDesc('');
+        setLectureVideoUrl('');
+      }
       fetchAllContent();
     } catch (err) {
       showToast("❌ Failed to remove lecture.");
     }
   };
 
+  // Edit test
+  const handleEditTest = (t: any) => {
+    setEditingTestId(t.id);
+    setTestTitle(t.title || '');
+    setTestSubject(t.subject || 'science');
+    setTestChapter(t.chapterName || '');
+    if (t.questions && Array.isArray(t.questions) && t.questions.length > 0) {
+      setQuestions(t.questions.map((q: any) => ({
+        q: q.question || q.q || '',
+        opts: q.options || q.opts || ['', '', '', ''],
+        ansIdx: q.correctAnswer !== undefined ? q.correctAnswer : (q.ansIdx || 0)
+      })));
+    }
+    setActiveTab('exam-builder');
+    showToast(`✏️ Editing quiz: "${t.title}"`);
+  };
+
   // Delete test
   const handleDeleteTest = async (id: string) => {
-    if (!window.confirm("Remove this mock evaluation test?")) return;
     try {
       await deleteDoc(doc(db, 'customTests', id));
       showToast("🗑️ Test removed.");
+      if (editingTestId === id) {
+        setEditingTestId(null);
+        setTestTitle('');
+      }
       fetchAllContent();
     } catch (err) {
       showToast("❌ Failed to remove test.");
@@ -424,8 +575,8 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       return;
     }
     try {
-      const lecId = `lec_${Date.now()}`;
-      await setDoc(doc(db, 'lectures', lecId), {
+      const lecId = editingLectureId || `lec_${Date.now()}`;
+      const payload: any = {
         title: lectureTitle,
         description: lectureDesc,
         subject: lectureSubject,
@@ -433,9 +584,13 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
         videoUrl: lectureVideoUrl || '',
         authorId: user?.uid || 'educator_usr',
         authorName: profile?.name || user?.displayName || 'Instructing Teacher',
-        createdAt: new Date().toISOString()
-      });
-      showToast("🎓 Lecture video published for student hub!");
+      };
+      if (!editingLectureId) {
+        payload.createdAt = new Date().toISOString();
+      }
+      await setDoc(doc(db, 'lectures', lecId), payload, { merge: true });
+      showToast(editingLectureId ? "✏️ Lecture updated successfully!" : "🎓 Lecture video published for student hub!");
+      setEditingLectureId(null);
       setLectureTitle('');
       setLectureDesc('');
       setLectureVideoUrl('');
@@ -498,24 +653,29 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     }
 
     try {
-      const testId = `test_${Date.now()}`;
+      const testId = editingTestId || `test_${Date.now()}`;
       const finalQuestions = questions.map(q => ({
         question: q.q,
         options: q.opts,
         answer: q.opts[q.ansIdx]
       }));
 
-      await setDoc(doc(db, 'customTests', testId), {
+      const payload: any = {
         title: testTitle,
         subject: testSubject,
         chapterName: testChapter,
         questions: finalQuestions,
         authorId: user?.uid || 'educator_usr',
         authorName: profile?.name || user?.displayName || 'Instructing Teacher',
-        createdAt: new Date().toISOString()
-      });
+      };
+      if (!editingTestId) {
+        payload.createdAt = new Date().toISOString();
+      }
 
-      showToast("🚀 Real board test published and synchronized!");
+      await setDoc(doc(db, 'customTests', testId), payload, { merge: true });
+
+      showToast(editingTestId ? "✏️ Practice test updated!" : "🚀 Real board test published and synchronized!");
+      setEditingTestId(null);
       setTestTitle('');
       setQuestions([{ q: '', opts: ['', '', '', ''], ansIdx: 0 }]);
       fetchAllContent();
@@ -746,6 +906,17 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
             >
               <FolderOpen className="w-4 h-4" />
               Resource Manager
+            </button>
+            <button
+              onClick={() => setActiveTab('batches')}
+              className={`pb-3 px-4 text-xs font-black uppercase tracking-widest border-b-2 transition-all flex items-center gap-2 ${
+                activeTab === 'batches'
+                  ? 'border-orange text-orange font-bold'
+                  : 'border-transparent text-ink3 hover:text-ink'
+              }`}
+            >
+              <Layers className="w-4 h-4" />
+              Batches & Tiers
             </button>
             <button
               onClick={() => { setActiveTab('payments'); loadAdminPayments(); }}
@@ -1404,34 +1575,42 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                             </span>
                           </div>
                           <div>
-                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                              usr.plan === 'premium' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' :
-                              'bg-slate-50 text-slate-500 border-slate-200'
+                            <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                              usr.batchTier === 'advanced' ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40' :
+                              usr.batchTier === 'standard' ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40' :
+                              'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40'
                             }`}>
-                              {usr.plan || 'free'} plan
+                              {usr.batchTier ? `● ${usr.batchTier} tier` : '● basic tier'}
                             </span>
                           </div>
                         </td>
                         <td className="py-4 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
                             {usr.role !== 'owner' && (
-                              <>
-                                {usr.plan === 'premium' ? (
-                                  <button
-                                    onClick={() => handleUpdatePlan(usr.id, 'free')}
-                                    className="px-3 py-1.5 bg-surface hover:bg-slate-100 text-slate-600 border border-border font-black text-[9px] uppercase tracking-widest rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
-                                  >
-                                    <ShieldCheck className="w-3 h-3" /> Remove Premium
-                                  </button>
-                                ) : (
-                                  <button
-                                    onClick={() => handleUpdatePlan(usr.id, 'premium')}
-                                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-[9px] uppercase tracking-widest rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
-                                  >
-                                    <ShieldCheck className="w-3 h-3" /> Give Premium
-                                  </button>
-                                )}
-                              </>
+                              <div className="flex items-center gap-1 bg-surface2 p-1 rounded-xl border border-border">
+                                <span className="text-[9px] font-bold text-ink3 px-1 uppercase">Tier:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateBatchTier(usr.id, 'basic')}
+                                  className={`px-2 py-0.5 text-[9px] font-black rounded-lg transition-all ${usr.batchTier === 'basic' || !usr.batchTier ? 'bg-emerald-600 text-white' : 'text-ink3 hover:text-ink'}`}
+                                >
+                                  Basic
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateBatchTier(usr.id, 'standard')}
+                                  className={`px-2 py-0.5 text-[9px] font-black rounded-lg transition-all ${usr.batchTier === 'standard' ? 'bg-blue-600 text-white' : 'text-ink3 hover:text-ink'}`}
+                                >
+                                  Std
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateBatchTier(usr.id, 'advanced')}
+                                  className={`px-2 py-0.5 text-[9px] font-black rounded-lg transition-all ${usr.batchTier === 'advanced' ? 'bg-purple-600 text-white' : 'text-ink3 hover:text-ink'}`}
+                                >
+                                  Adv
+                                </button>
+                              </div>
                             )}
 
                             {usr.role === 'student' ? (
@@ -1453,13 +1632,22 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                             )}
                             
                             {usr.role !== 'owner' && (
-                              <button
-                                onClick={() => handleDeleteUser(usr.id)}
-                                className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all active:scale-95"
-                                title="Delete Candidate profile"
-                              >
-                                <Trash className="w-3.5 h-3.5" />
-                              </button>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => openEditUser(usr)}
+                                  className="p-1.5 bg-surface hover:bg-orange-lt text-ink3 hover:text-orange border border-border rounded-lg cursor-pointer transition-all active:scale-95"
+                                  title="Edit Candidate profile"
+                                >
+                                  <Edit className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteUser(usr.id)}
+                                  className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all active:scale-95"
+                                  title="Delete Candidate profile"
+                                >
+                                  <Trash className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
                         </td>
@@ -1500,12 +1688,22 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                         {l.videoUrl && <span className="text-[9px] font-mono text-indigo-500 leading-none bg-indigo-500/5 px-2 py-0.5 rounded border border-indigo-500/10">Attached Video</span>}
                       </div>
                     </div>
-                    <button
-                      onClick={() => handleDeleteLecture(l.id)}
-                      className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
-                    >
-                      <Trash className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleEditLecture(l)}
+                        title="Edit Lecture"
+                        className="p-1.5 bg-surface hover:bg-orange-lt text-ink3 hover:text-orange border border-border rounded-lg cursor-pointer transition-all active:scale-95"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteLecture(l.id)}
+                        className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
+                        title="Delete Lecture"
+                      >
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))
               ) : (
@@ -1534,12 +1732,22 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                         <span>• By: <strong>{t.authorName}</strong></span>
                       </div>
                     </div>
-                    <button
-                      onClick={() => handleDeleteTest(t.id)}
-                      className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
-                    >
-                      <Trash className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleEditTest(t)}
+                        title="Edit Quiz"
+                        className="p-1.5 bg-surface hover:bg-indigo-50 text-ink3 hover:text-indigo-600 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteTest(t.id)}
+                        className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
+                        title="Delete Quiz"
+                      >
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))
               ) : (
@@ -1559,8 +1767,12 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
           {/* Form component */}
           <div className="lg:col-span-5 bg-surface border border-border p-6 rounded-[28px] shadow-3xs space-y-4">
             <div>
-              <h2 className="text-lg font-display font-black text-ink">Publish Lecture Link</h2>
-              <p className="text-ink3 text-xs font-semibold uppercase tracking-wider mt-0.5">Configure structured notes to feed course cards</p>
+              <h2 className="text-lg font-display font-black text-ink">
+                {editingLectureId ? '✏️ Edit Lecture Notes' : 'Publish Lecture Link'}
+              </h2>
+              <p className="text-ink3 text-xs font-semibold uppercase tracking-wider mt-0.5">
+                {editingLectureId ? 'Update existing lecture material and syllabus links' : 'Configure structured notes to feed course cards'}
+              </p>
             </div>
 
             <form onSubmit={handleUploadLecture} className="space-y-4 text-left">
@@ -1623,12 +1835,28 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                 />
               </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 bg-orange hover:bg-orange/95 text-white font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all shadow-md shadow-orange/15 cursor-pointer active:scale-95"
-              >
-                Publish Class Notes
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-3 bg-orange hover:bg-orange/95 text-white font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all shadow-md shadow-orange/15 cursor-pointer active:scale-95"
+                >
+                  {editingLectureId ? '✏️ Update Lecture' : 'Publish Class Notes'}
+                </button>
+                {editingLectureId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLectureId(null);
+                      setLectureTitle('');
+                      setLectureDesc('');
+                      setLectureVideoUrl('');
+                    }}
+                    className="px-4 py-3 bg-surface2 hover:bg-surface border border-border text-ink2 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -1648,12 +1876,22 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                       <p className="text-[10px] text-ink2 font-medium mt-1 leading-relaxed">{l.description}</p>
                       <p className="text-[9px] text-ink3 mt-2.5 font-mono">Chapter: {l.chapter}</p>
                     </div>
-                    <button
-                      onClick={() => handleDeleteLecture(l.id)}
-                      className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
-                    >
-                      <Trash className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleEditLecture(l)}
+                        title="Edit Lecture"
+                        className="p-1.5 bg-surface hover:bg-orange-lt text-ink3 hover:text-orange border border-border rounded-lg cursor-pointer transition-all active:scale-95"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteLecture(l.id)}
+                        className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
+                        title="Delete Lecture"
+                      >
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))
               ) : (
@@ -1674,8 +1912,12 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
           {/* Builder Form */}
           <div className="lg:col-span-7 bg-surface border border-border p-6 rounded-[28px] shadow-3xs space-y-4">
             <div>
-              <h2 className="text-lg font-display font-black text-ink">Construct Practice Board Quiz</h2>
-              <p className="text-ink3 text-xs font-semibold uppercase tracking-wider mt-0.5">Assemble multiple-choice questions to evaluate student syllabus mastery</p>
+              <h2 className="text-lg font-display font-black text-ink">
+                {editingTestId ? '✏️ Edit Practice Board Quiz' : 'Construct Practice Board Quiz'}
+              </h2>
+              <p className="text-ink3 text-xs font-semibold uppercase tracking-wider mt-0.5">
+                {editingTestId ? 'Modify quiz questions, choices, and syllabus mapping' : 'Assemble multiple-choice questions to evaluate student syllabus mastery'}
+              </p>
             </div>
 
             <form onSubmit={handlePublishTest} className="space-y-4 text-left">
@@ -1776,12 +2018,27 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                 ))}
               </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 bg-orange hover:bg-orange/95 text-white font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all shadow-md shadow-orange/15 cursor-pointer active:scale-95"
-              >
-                Publish Board Test
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-3 bg-orange hover:bg-orange/95 text-white font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all shadow-md shadow-orange/15 cursor-pointer active:scale-95"
+                >
+                  {editingTestId ? '✏️ Update Board Test' : 'Publish Board Test'}
+                </button>
+                {editingTestId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTestId(null);
+                      setTestTitle('');
+                      setQuestions([{ q: '', opts: ['', '', '', ''], ansIdx: 0 }]);
+                    }}
+                    className="px-4 py-3 bg-surface2 hover:bg-surface border border-border text-ink2 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -1801,12 +2058,22 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                       <p className="text-[10px] text-ink3 mt-1">Syllabus target: <strong className="text-ink">{t.chapterName}</strong></p>
                       <p className="text-[10px] text-ink3 mt-1.5 font-mono">Questions depth: <strong>{(t.questions || []).length} MCQs</strong></p>
                     </div>
-                    <button
-                      onClick={() => handleDeleteTest(t.id)}
-                      className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
-                    >
-                      <Trash className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleEditTest(t)}
+                        title="Edit Quiz"
+                        className="p-1.5 bg-surface hover:bg-indigo-50 text-ink3 hover:text-indigo-600 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteTest(t.id)}
+                        className="p-1.5 bg-surface hover:bg-red-50 text-ink3 hover:text-red-500 border border-border rounded-lg cursor-pointer transition-all shrink-0 active:scale-95"
+                        title="Delete Quiz"
+                      >
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))
               ) : (
@@ -1838,46 +2105,118 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
           <div className="bg-surface border border-border p-6 rounded-[28px] shadow-sm">
             <div className="flex items-center justify-between mb-6">
                <h3 className="text-lg font-bold text-ink">Upcoming Week Schedule</h3>
-               <button onClick={() => showToast('Class scheduled!')} className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-800 transition-all flex items-center gap-2">
+               <button onClick={() => openEditClass({ id: '', topic: '', time: 'Today, 06:00 PM', subject: 'science', duration: '60m' })} className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-slate-800 transition-all flex items-center gap-2 cursor-pointer active:scale-95">
                  <Plus className="w-4 h-4" /> Add Class
                </button>
             </div>
             
             <div className="space-y-4">
                {liveClassesList.map(cls => (
-                 <div key={cls.id} className="flex items-center justify-between p-4 border border-border rounded-2xl hover:border-orange transition-all">
-                   <div className="flex items-center gap-4">
-                     <div className="w-10 h-10 bg-red-50 text-red-600 rounded-xl flex items-center justify-center">
-                       <Video className="w-5 h-5" />
-                     </div>
-                     <div>
-                       <h4 className="font-bold text-ink">{cls.topic}</h4>
-                       <div className="flex gap-2 text-xs text-ink3 font-medium mt-1">
-                         <span className="bg-surface2 px-2 py-0.5 rounded text-[10px] uppercase font-black">{cls.subject}</span>
-                         <span>{cls.time}</span>
-                         <span>({cls.duration})</span>
+                 <div key={cls.id} className="p-4 border border-border rounded-2xl hover:border-orange transition-all space-y-3">
+                   <div className="flex items-center justify-between">
+                     <div className="flex items-center gap-4">
+                       <div className="w-10 h-10 bg-red-50 text-red-600 rounded-xl flex items-center justify-center">
+                         <Video className="w-5 h-5" />
+                       </div>
+                       <div>
+                         <h4 className="font-bold text-ink">{cls.topic}</h4>
+                         <div className="flex gap-2 text-xs text-ink3 font-medium mt-1">
+                           <span className="bg-surface2 px-2 py-0.5 rounded text-[10px] uppercase font-black">{cls.subject}</span>
+                           <span>{cls.time}</span>
+                           <span>({cls.duration})</span>
+                         </div>
                        </div>
                      </div>
+                     <div className="flex items-center gap-2">
+                         <button
+                           onClick={() => openEditClass(cls)}
+                           className="p-1.5 text-ink3 hover:text-orange hover:bg-orange-lt rounded-lg transition-colors cursor-pointer"
+                           title="Edit Lecture Details"
+                         >
+                           <Edit className="w-4 h-4" />
+                         </button>
+                         <button
+                           onClick={() => setResourceModalClassId(cls.id)}
+                           className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100 cursor-pointer"
+                           title="Add Resource"
+                         >
+                           + Resource
+                         </button>
+                         <button onClick={async () => {
+                            await deleteDoc(doc(db, 'liveClasses', cls.id));
+                            showToast('🗑️ Class removed.');
+                         }} className="text-slate-400 hover:text-red-500 transition-colors p-2 cursor-pointer" title="Delete Lecture">
+                           <Trash className="w-4 h-4" />
+                         </button>
+                     </div>
                    </div>
-                   <div className="flex items-center gap-2">
-                       <button
-                         onClick={() => handleAddResource(cls.id, cls.resources)}
-                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100"
-                         title="Add Resource"
-                       >
-                         Add Resource
-                       </button>
-                       <button onClick={async () => {
-                          await deleteDoc(doc(db, 'liveClasses', cls.id));
-                          showToast('Class removed.');
-                       }} className="text-slate-400 hover:text-red-500 transition-colors p-2">
-                         <Trash className="w-4 h-4" />
-                       </button>
-                   </div>
+
+                   {/* Attached resources with delete buttons */}
+                   {cls.resources && cls.resources.length > 0 && (
+                     <div className="pt-2 border-t border-border/50 flex flex-wrap gap-2 items-center">
+                       <span className="text-[9px] font-black uppercase tracking-wider text-ink3">Resources:</span>
+                       {cls.resources.map((r: any) => (
+                         <div key={r.id || r.title} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface2 border border-border text-xs text-ink">
+                           <span className="font-semibold text-[11px] truncate max-w-[150px]">{r.title}</span>
+                           <button
+                             onClick={() => handleRemoveClassResource(cls.id, r.id)}
+                             title="Delete Resource"
+                             className="text-ink3 hover:text-red-500 cursor-pointer p-0.5"
+                           >
+                             <X className="w-3 h-3" />
+                           </button>
+                         </div>
+                       ))}
+                     </div>
+                   )}
                  </div>
                ))}
             </div>
           </div>
+
+          {/* Modal for adding resource */}
+          {resourceModalClassId && (
+            <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-surface border border-border p-6 rounded-3xl max-w-md w-full shadow-2xl space-y-4 text-left">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-ink text-sm uppercase tracking-wider">Attach Resource Link</h3>
+                  <button onClick={() => setResourceModalClassId(null)} className="p-1 text-ink3 hover:text-ink cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-ink3 block mb-1">Resource Title</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Chemical Reactions Formula Sheet"
+                      value={resourceModalTitle}
+                      onChange={(e) => setResourceModalTitle(e.target.value)}
+                      className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink outline-none focus:border-orange"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-ink3 block mb-1">Resource URL / PDF Link</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. https://example.com/sheet.pdf"
+                      value={resourceModalUrl}
+                      onChange={(e) => setResourceModalUrl(e.target.value)}
+                      className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink outline-none focus:border-orange"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button onClick={() => setResourceModalClassId(null)} className="px-4 py-2 text-xs text-ink3 hover:text-ink font-bold cursor-pointer">
+                    Cancel
+                  </button>
+                  <button onClick={handleSaveClassResource} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer">
+                    Save Resource
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2464,6 +2803,219 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       {/* ======================= RESOURCE MANAGER TAB ======================= */}
       {activeTab === 'resources' && (
         <AdminResourceManager showToast={showToast} />
+      )}
+
+      {/* ======================= BATCHES & TIERS MANAGER TAB ======================= */}
+      {activeTab === 'batches' && (
+        <BatchTierManager showToast={showToast} />
+      )}
+
+      {/* EDIT CANDIDATE USER PROFILE MODAL */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-fadeIn">
+          <div className="max-w-md w-full bg-surface border border-border rounded-3xl p-6 shadow-2xl relative text-left space-y-4 animate-scaleIn">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <span className="p-2 bg-orange-lt text-orange rounded-xl">
+                  <Edit className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="font-bold text-sm text-ink">Edit Candidate Profile</h3>
+                  <p className="text-[10px] text-ink3">{editingUser.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1.5 text-ink3 hover:text-ink hover:bg-surface2 rounded-full border border-border transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUser} className="space-y-4">
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Candidate Name *
+                </label>
+                <input
+                  type="text"
+                  value={editUserName}
+                  onChange={(e) => setEditUserName(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3.5 py-2.5 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                    System Role
+                  </label>
+                  <select
+                    value={editUserRole}
+                    onChange={(e: any) => setEditUserRole(e.target.value)}
+                    className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  >
+                    <option value="student">Student</option>
+                    <option value="teacher">Teacher</option>
+                    <option value="tester">Tester</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                    Plan Tier
+                  </label>
+                  <select
+                    value={editUserPlan}
+                    onChange={(e: any) => setEditUserPlan(e.target.value)}
+                    className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  >
+                    <option value="free">Free</option>
+                    <option value="pro">Pro</option>
+                    <option value="premium">Premium</option>
+                    <option value="infinity">Infinity VIP</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Academic Class
+                </label>
+                <select
+                  value={editUserClass}
+                  onChange={(e) => setEditUserClass(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                >
+                  <option value="CBSE Class 10">CBSE Class 10</option>
+                  <option value="CBSE Class 9">CBSE Class 9</option>
+                  <option value="CBSE Class 11">CBSE Class 11</option>
+                  <option value="CBSE Class 12">CBSE Class 12</option>
+                </select>
+              </div>
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="px-4 py-2.5 rounded-xl border border-border text-xs font-bold text-ink2 hover:bg-surface2 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-orange text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-orange/95 transition-all shadow-md shadow-orange/15 cursor-pointer active:scale-95"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT / ADD SCHEDULED LIVE CLASS MODAL */}
+      {editingClass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-fadeIn">
+          <div className="max-w-md w-full bg-surface border border-border rounded-3xl p-6 shadow-2xl relative text-left space-y-4 animate-scaleIn">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <span className="p-2 bg-orange-lt text-orange rounded-xl">
+                  <Calendar className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="font-bold text-sm text-ink">{editingClass.id ? 'Edit Live Class' : 'Schedule New Class'}</h3>
+                  <p className="text-[10px] text-ink3">Configure time and syllabus subject for live stream</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingClass(null)}
+                className="p-1.5 text-ink3 hover:text-ink hover:bg-surface2 rounded-full border border-border transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveClass} className="space-y-4">
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Class Topic / Title *
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Life Processes - Nutrition & Respiration"
+                  value={editClassTopic}
+                  onChange={(e) => setEditClassTopic(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3.5 py-2.5 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                    Subject
+                  </label>
+                  <select
+                    value={editClassSubject}
+                    onChange={(e) => setEditClassSubject(e.target.value)}
+                    className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  >
+                    {Object.values(SUBJECTS).map(s => (
+                      <option key={s.key} value={s.key}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                    Duration
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 60m"
+                    value={editClassDuration}
+                    onChange={(e) => setEditClassDuration(e.target.value)}
+                    className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Scheduled Time *
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Tomorrow, 06:00 PM"
+                  value={editClassTime}
+                  onChange={(e) => setEditClassTime(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3.5 py-2.5 text-xs text-ink font-semibold focus:outline-none focus:border-orange"
+                  required
+                />
+              </div>
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingClass(null)}
+                  className="px-4 py-2.5 rounded-xl border border-border text-xs font-bold text-ink2 hover:bg-surface2 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-orange text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-orange/95 transition-all shadow-md shadow-orange/15 cursor-pointer active:scale-95"
+                >
+                  Save Lecture
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* RENDER MODAL VIEW ZOOMED IN FEEDBACK SCREENSHOT */}

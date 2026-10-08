@@ -67,9 +67,47 @@
           "type": "string",
           "enum": [
             "free",
-            "premium"
+            "pro",
+            "premium",
+            "infinity"
           ],
           "description": "User's current subscription plan"
+        },
+        "isOnboarded": {
+          "type": "boolean",
+          "description": "Whether the user has completed student onboarding"
+        },
+        "batchId": {
+          "type": "string",
+          "description": "Enrolled batch ID"
+        },
+        "batchName": {
+          "type": "string",
+          "description": "Enrolled batch name"
+        },
+        "batchTier": {
+          "type": "string",
+          "enum": ["basic", "standard", "advanced"],
+          "description": "Enrolled batch tier"
+        },
+        "batchEnrolledAt": {
+          "type": "string",
+          "description": "ISO date string of enrollment"
+        },
+        "batchExpiresAt": {
+          "type": "string",
+          "description": "ISO date string of expiration"
+        },
+        "lastPaymentId": {
+          "type": "string",
+          "description": "Reference payment ID"
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["monthly", "quarterly", "annual"]
+        },
+        "planExpiresAt": {
+          "type": "string"
         },
         "createdAt": {
           "type": "string",

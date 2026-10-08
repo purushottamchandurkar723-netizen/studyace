@@ -426,12 +426,9 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
 
   // Handle Delete Folder
   const handleDeleteFolder = async (folderId: string, folderNameStr: string) => {
-    if (!window.confirm(`Are you sure you want to delete folder "${folderNameStr}"? Items inside will remain accessible.`)) {
-      return;
-    }
     try {
       await deleteFolder(folderId);
-      showToast(`Deleted folder "${folderNameStr}"`);
+      showToast(`🗑️ Deleted folder "${folderNameStr}"`);
       if (currentFolderId === folderId) {
         setCurrentFolderId('root');
       }
@@ -497,12 +494,9 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
 
   // Handle Delete File
   const handleDeleteFile = async (itemId: string, itemTitle: string) => {
-    if (!window.confirm(`Delete resource "${itemTitle}"?`)) {
-      return;
-    }
     try {
       await deleteResourceItem(itemId);
-      showToast(`Deleted resource "${itemTitle}"`);
+      showToast(`🗑️ Deleted resource "${itemTitle}"`);
     } catch (err: any) {
       showToast(`❌ Error: ${err.message}`);
     }

@@ -605,38 +605,6 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
         </div>
       )}
 
-      {/* Class Level Selector Bar */}
-      <div className="bg-surface border border-border rounded-3xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <span className="text-xs font-black uppercase tracking-wider text-ink flex items-center gap-1.5">
-            <span>📚</span> Curriculum Track
-          </span>
-          <p className="text-[11px] text-ink3">Switch syllabus level to adjust quizzes and practice questions.</p>
-        </div>
-        <div className="flex gap-1.5 p-1 bg-surface2 rounded-2xl border border-border/80 shrink-0 self-stretch sm:self-auto justify-center">
-          {['CBSE Class 8', 'CBSE Class 9', 'CBSE Class 10'].map((cls) => {
-            const isSelected = selectedClass === cls;
-            return (
-              <button
-                key={cls}
-                onClick={() => {
-                  setSelectedClass(cls);
-                  showToast(`🎓 Switched curriculum to ${cls}`);
-                }}
-                className={cn(
-                  "px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer",
-                  isSelected 
-                    ? "bg-orange text-white font-black shadow-xs" 
-                    : "text-ink3 hover:text-ink hover:bg-surface3"
-                )}
-              >
-                {cls.replace('CBSE ', '')}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Resume Learning Widget (Instant Study Continuity) */}
       {lastStudied && (
         <div className="bg-surface border border-orange/30 rounded-3xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">

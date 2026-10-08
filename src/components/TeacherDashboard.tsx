@@ -100,18 +100,41 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
     }
   };
 
-  const handleAddResource = async (id: string, currentResources: any[] = []) => {
-    const title = window.prompt("Enter resource title (e.g. PDF Notes):");
-    if (!title) return;
-    const url = window.prompt("Enter resource URL:");
-    if (!url) return;
+  const [resourceModalClassId, setResourceModalClassId] = useState<string | null>(null);
+  const [resourceTitle, setResourceTitle] = useState('');
+  const [resourceUrl, setResourceUrl] = useState('');
+
+  const handleSaveResource = async () => {
+    if (!resourceModalClassId) return;
+    if (!resourceTitle.trim() || !resourceUrl.trim()) {
+      showToast('⚠️ Please enter both a title and URL.');
+      return;
+    }
+    const targetClass = liveClasses.find(c => c.id === resourceModalClassId);
+    const currentResources = targetClass?.resources || [];
     try {
-      const updated = [...currentResources, { id: Date.now().toString(), title, url }];
-      await updateDoc(doc(db, 'liveClasses', id), { resources: updated });
+      const updated = [...currentResources, { id: Date.now().toString(), title: resourceTitle.trim(), url: resourceUrl.trim() }];
+      await updateDoc(doc(db, 'liveClasses', resourceModalClassId), { resources: updated });
       showToast('Resource added successfully!');
+      setResourceModalClassId(null);
+      setResourceTitle('');
+      setResourceUrl('');
     } catch(e) {
       console.error(e);
       showToast('Failed to add resource.');
+    }
+  };
+
+  const handleRemoveResource = async (classId: string, resId: string) => {
+    const targetClass = liveClasses.find(c => c.id === classId);
+    const currentResources = targetClass?.resources || [];
+    try {
+      const updated = currentResources.filter((r: any) => r.id !== resId);
+      await updateDoc(doc(db, 'liveClasses', classId), { resources: updated });
+      showToast('🗑️ Resource removed.');
+    } catch(e) {
+      console.error(e);
+      showToast('Failed to remove resource.');
     }
   };
 
@@ -291,9 +314,35 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
                        >
                          {cls.isStreaming ? 'Enter Studio' : 'Go Live'}
                        </button>
-                       <button onClick={() => handleRemoveClass(cls.id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+                       <button
+                         onClick={() => setResourceModalClassId(cls.id)}
+                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100 cursor-pointer"
+                         title="Attach Resource"
+                       >
+                         + Resource
+                       </button>
+                       <button onClick={() => handleRemoveClass(cls.id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Delete Lecture">
                          <Trash className="w-5 h-5" />
                        </button>
+                     </div>
+                   </div>
+                   {cls.resources && cls.resources.length > 0 && (
+                     <div className="pt-2 border-t border-border/50 flex flex-wrap gap-2 items-center">
+                       <span className="text-[9px] font-black uppercase tracking-wider text-ink3">Resources:</span>
+                       {cls.resources.map((r: any) => (
+                         <div key={r.id || r.title} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface2 border border-border text-xs text-ink">
+                           <span className="font-semibold text-[11px] truncate max-w-[150px]">{r.title}</span>
+                           <button
+                             onClick={() => handleRemoveResource(cls.id, r.id)}
+                             title="Delete Resource"
+                             className="text-ink3 hover:text-red-500 cursor-pointer p-0.5"
+                           >
+                             <X className="w-3 h-3" />
+                           </button>
+                         </div>
+                       ))}
+                     </div>
+                   )}
                      </div>
                   </div>
                 ))}

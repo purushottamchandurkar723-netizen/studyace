@@ -12,7 +12,8 @@ import {
   signOut,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  updateProfile
+  updateProfile,
+  getRedirectResult
 } from '../lib/firebase';
 import type { User } from '../lib/firebase';
 import { pushGuestToCloud, pullCloudSync } from '../services/cloudSync';
@@ -29,6 +30,12 @@ export interface StudentProfile {
   streak?: { count: number; lastActiveDate: string };
   role?: 'student' | 'teacher' | 'owner' | 'tester';
   plan?: 'free' | 'premium' | 'pro' | 'infinity';
+  // Batch & Category Entitlements
+  batchId?: string;
+  batchName?: string;
+  batchTier?: 'basic' | 'standard' | 'advanced';
+  batchEnrolledAt?: string;
+  batchExpiresAt?: string;
   lastPaymentId?: string;
   billingCycle?: 'monthly' | 'quarterly' | 'annual';
   planExpiresAt?: string;
@@ -140,6 +147,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     let unsubscribeProfile: (() => void) | null = null;
 
+    // Check if user returned from redirect callback flow
+    getRedirectResult(auth).then(async (credential) => {
+      if (credential?.user) {
+        setUser(credential.user);
+        await pushGuestToCloud(credential.user.uid);
+        await pullCloudSync(credential.user.uid);
+      }
+    }).catch((err) => {
+      console.warn('[AuthContext] Redirect auth check notice:', err?.message || err);
+    });
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       
@@ -227,9 +245,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const credential = await signInWithPopup(auth, provider);
       if (credential.user) {
+        setUser(credential.user);
         await pushGuestToCloud(credential.user.uid);
         await pullCloudSync(credential.user.uid);
-        window.location.reload();
+        setAuthModalOpen(false);
       }
     } catch (error: any) {
       if (error.code === 'auth/popup-closed-by-user') {
@@ -243,9 +262,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithEmail = async (email: string, password: string) => {
     const credential = await signInWithEmailAndPassword(auth, email, password);
     if (credential.user) {
+      setUser(credential.user);
       await pushGuestToCloud(credential.user.uid);
       await pullCloudSync(credential.user.uid);
-      window.location.reload();
+      setAuthModalOpen(false);
     }
   };
 
@@ -289,9 +309,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updatedAt: serverTimestamp()
     });
 
+    setUser(u);
+    setProfile(studentProfile);
+    setAuthModalOpen(false);
+
     // Migrate student workspace progress from legacy guest space
     await pushGuestToCloud(u.uid);
-    window.location.reload();
+    await pullCloudSync(u.uid);
   };
 
   const updateProfileCustom = async (updates: Partial<StudentProfile>) => {

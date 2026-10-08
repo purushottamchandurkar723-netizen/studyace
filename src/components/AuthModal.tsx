@@ -66,13 +66,15 @@ export default function AuthModal({ onClose }: AuthModalProps) {
       if (err?.code === 'auth/operation-not-allowed') {
         errMsg = 'Email/Password sign-in is disabled in Firebase Console. Please enable it under Authentication > Sign-in method.';
       } else if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
-        errMsg = 'Invalid email or password. Please try again.';
+        errMsg = 'Invalid email or password. Please double check and try again.';
       } else if (err.code === 'auth/email-already-in-use') {
-        errMsg = 'This email address is already in use by another student.';
+        errMsg = 'This email address already exists! Click "Sign In" above to log in with your password.';
       } else if (err.code === 'auth/invalid-email') {
         errMsg = 'Please enter a valid email address.';
       } else if (err.code === 'auth/weak-password') {
         errMsg = 'Password is too weak. Please use at least 6 characters.';
+      } else if (err.code === 'auth/unauthorized-domain') {
+        errMsg = 'This hosted domain needs to be added in Firebase Console > Authentication > Settings > Authorized domains for Google OAuth. Please use the Email & Password form below to sign up/in instantly!';
       }
       setError(errMsg);
     } finally {
@@ -87,9 +89,15 @@ export default function AuthModal({ onClose }: AuthModalProps) {
       await signIn();
       onClose();
     } catch (err: any) {
-      console.error(err);
-      if (err.code !== 'auth/popup-closed-by-user') {
-        setError(err.message || 'Google Sign-In failed');
+      console.error('Google Sign-In Error:', err);
+      if (err.code === 'auth/popup-closed-by-user') {
+        // User voluntarily dismissed popup
+      } else if (err.code === 'auth/unauthorized-domain') {
+        setError('Google Sign-In note: This hosted domain is not yet whitelisted in Firebase Console (Authentication > Settings > Authorized Domains). Please use the Email & Password form below — it works instantly!');
+      } else if (err.code === 'auth/popup-blocked') {
+        setError('The sign-in popup was blocked by your browser. Please allow popups or use Email & Password below.');
+      } else {
+        setError(err.message || 'Google Sign-In encountered an issue. Try the Email & Password option below.');
       }
     } finally {
       setLoading(false);
@@ -104,7 +112,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         <button 
           onClick={onClose}
           type="button"
-          className="absolute top-4 right-4 p-2 bg-surface2 hover:bg-surface3 border border-border text-ink3 hover:text-ink rounded-full transition-all"
+          className="absolute top-4 right-4 p-2 bg-surface2 hover:bg-surface3 border border-border text-ink3 hover:text-ink rounded-full transition-all cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -113,25 +121,73 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         <div className="flex flex-col items-center pt-2 gap-2 text-center">
           <img 
             src="/src/assets/images/vidypath_app_icon_1781441846760.jpg" 
-            alt="VidyPath Logo" 
+            alt="Padhlo Logo" 
             className="w-14 h-14 rounded-2xl shadow-xl border-2 border-surface shrink-0"
             referrerPolicy="no-referrer"
           />
           <div>
             <h3 className="text-xl font-display tracking-tight text-ink">
-              {isSignUp ? 'Create Student Account' : 'Padhlo'}
+              Padhlo
             </h3>
             <p className="text-[10px] text-ink2 uppercase font-black tracking-widest mt-0.5">
-              {isSignUp ? 'Learn • Practice • Master' : 'Learn • Practice • Master'}
+              Learn • Practice • Master
             </p>
           </div>
         </div>
 
+        {/* Tab Switcher: Sign Up vs Sign In */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface2 rounded-2xl border border-border">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setIsSignUp(false);
+            }}
+            className={cn(
+              "py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer",
+              !isSignUp 
+                ? "bg-surface text-ink shadow-sm font-black border border-border/50" 
+                : "text-ink3 hover:text-ink"
+            )}
+          >
+            🔑 Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setIsSignUp(true);
+            }}
+            className={cn(
+              "py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer",
+              isSignUp 
+                ? "bg-orange text-white shadow-sm font-black" 
+                : "text-ink3 hover:text-ink"
+            )}
+          >
+            📝 Create Account
+          </button>
+        </div>
+
         {/* Error pill */}
         {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 p-3.5 rounded-2xl text-xs font-semibold text-left flex gap-2 animate-shake">
-            <span className="shrink-0 text-base">⚠️</span>
-            <span>{error}</span>
+          <div className="bg-red-50 border border-red-200 text-red-700 p-3.5 rounded-2xl text-xs font-semibold text-left flex flex-col gap-2 animate-shake">
+            <div className="flex gap-2">
+              <span className="shrink-0 text-base">⚠️</span>
+              <span className="leading-relaxed">{error}</span>
+            </div>
+            {error.includes('already exists') && isSignUp && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setIsSignUp(false);
+                }}
+                className="self-start text-[11px] font-black text-orange underline hover:text-orange/80 cursor-pointer"
+              >
+                Switch to Sign In →
+              </button>
+            )}
           </div>
         )}
 

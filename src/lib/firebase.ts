@@ -34,7 +34,8 @@ export {
   signOut,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  updateProfile
+  updateProfile,
+  getRedirectResult
 } from 'firebase/auth';
 
 export type { User } from 'firebase/auth';

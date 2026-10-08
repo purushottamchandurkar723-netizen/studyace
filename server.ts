@@ -102,6 +102,8 @@ dotenv.config();
     });
   }
 
+  let globalGeminiQuotaCooldownUntil = 0;
+
   async function generateContentWithRetry(
     aiClient: any,
     params: { model: string; contents: any; config?: any },
@@ -125,10 +127,17 @@ dotenv.config();
     // Deduplicate models to try
     const modelsToTry = Array.from(new Set(candidateModels));
 
+    // Defensive check: Gemini API throws 400 if tools (e.g. googleSearch) are used together with responseMimeType: 'application/json'
+    const safeConfig = params.config ? { ...params.config } : undefined;
+    if (safeConfig?.tools && safeConfig.tools.length > 0 && safeConfig.responseMimeType === 'application/json') {
+      delete safeConfig.responseMimeType;
+      delete safeConfig.responseSchema;
+    }
+
     let lastError: any = null;
 
     for (const modelName of modelsToTry) {
-      const currentParams = { ...params, model: modelName };
+      const currentParams = { ...params, model: modelName, config: safeConfig };
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           console.log(`Executing generateContent on model: ${modelName} (attempt ${attempt}/${maxRetries})`);
@@ -144,6 +153,11 @@ dotenv.config();
           lastError = error;
           const errStr = (error.message || String(error) || "").toLowerCase();
 
+          // If 429 quota exhausted, set global cooldown
+          if (error.status === 429 || errStr.includes("quota") || errStr.includes("exhausted") || errStr.includes("resource_exhausted")) {
+            globalGeminiQuotaCooldownUntil = Date.now() + 60 * 1000;
+          }
+
           // 404 NOT_FOUND, 503 UNAVAILABLE, or Timeout: instantly skip to next model
           const shouldFailover =
             error.status === 404 ||
@@ -154,7 +168,8 @@ dotenv.config();
             errStr.includes("exhausted") ||
             errStr.includes("high demand") ||
             errStr.includes("unavailable") ||
-            errStr.includes("timeout");
+            errStr.includes("timeout") ||
+            errStr.includes("unsupported");
 
           if (shouldFailover) {
             console.warn(`Model ${modelName} failed or took too long (${error.message || error}). Instantly failing over to next model candidate.`);
@@ -803,7 +818,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
 
   app.get("/api/cbse-news", async (req, res) => {
     const now = Date.now();
-    if (now - lastQuotaExhaustionTime < COOLDOWN_PERIOD) {
+    if (now - lastQuotaExhaustionTime < COOLDOWN_PERIOD || now < globalGeminiQuotaCooldownUntil) {
       return res.json(getFallbackNews());
     }
 
@@ -814,39 +829,28 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
 
     try {
       const ai = getGeminiClient();
+      const prompt = `Get the latest 3 important CBSE Class 10 Board Exam (Academic Year 2026-27) official news from cbse.gov.in or reliable news sites. Be specific about the current date: ${new Date().toDateString()}. Only return news relevant to students for the 2026-27 cycle. Output ONLY a valid JSON array of objects with keys "title" (string, concise, max 60 chars) and "isNew" (boolean, true if within last 7 days). Do not include any explanation or markdown formatting outside the JSON array. Example: [{"title":"CBSE Class 10 Practical Exam Schedule Released","isNew":true}]`;
+      
       const response = await generateContentWithRetry(ai, {
         model: "gemini-3.8-flash",
-        contents: `Get the latest 3 important CBSE Class 10 Board Exam (Academic Year 2026-27) official news from cbse.gov.in or reliable news sites. Be specific about the current date: ${new Date().toDateString()}. Only return news relevant to students for the 2026-27 cycle.`,
+        contents: prompt,
         config: {
-          tools: [{ googleSearch: {} }],
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                title: { 
-                  type: Type.STRING, 
-                  description: "Very concise news title (max 60 chars)"
-                },
-                isNew: { 
-                  type: Type.BOOLEAN,
-                  description: "True if the news is from the last 7 days"
-                },
-              },
-              required: ["title", "isNew"]
-            }
-          }
+          tools: [{ googleSearch: {} }]
         }
       });
 
-      const text = response?.text;
+      let text = response?.text?.trim() || "";
       if (!text) {
         throw new Error("Empty response from AI");
       }
       
-      const cleaned = text.trim();
-      const data = JSON.parse(cleaned);
+      if (text.startsWith("```json")) {
+        text = text.replace(/^```json\s*/i, "").replace(/```\s*$/, "");
+      } else if (text.startsWith("```")) {
+        text = text.replace(/^```\s*/, "").replace(/```\s*$/, "");
+      }
+
+      const data = JSON.parse(text.trim());
       if (Array.isArray(data) && data.length > 0) {
         return res.json(data);
       }
@@ -863,9 +867,10 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
 
       if (isQuotaExhausted) {
         lastQuotaExhaustionTime = Date.now();
-        console.log("[CBSE News] Gemini API quota is fully exhausted or rate-limited. Activating a 15-minute cool-down and serving high-quality cbse news fallback.");
+        globalGeminiQuotaCooldownUntil = Date.now() + 60 * 1000;
+        console.log("[CBSE News] Gemini API quota is fully exhausted or rate-limited. Activating cooldown and serving fallback.");
       } else {
-        console.log("[CBSE News] Serving fallback news updates due to transient failure.");
+        console.log("[CBSE News] Serving fallback news updates due to transient failure:", errStr);
       }
       return res.json(getFallbackNews());
     }

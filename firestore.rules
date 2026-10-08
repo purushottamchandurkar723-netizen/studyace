@@ -15,17 +15,22 @@ service cloud.firestore {
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
 
+    function userExists() {
+      return isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
     function getRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return userExists() && ('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : 'student';
     }
     function isOwnerRole() {
-      return isVerified() && getRole() == 'owner';
+      return isVerified() && (isOwnerEmail() || (userExists() && getRole() == 'owner'));
     }
     function isTeacherRole() {
-      return isVerified() && getRole() == 'teacher';
+      return isVerified() && userExists() && getRole() == 'teacher';
     }
     function isTesterRole() {
-      return isVerified() && getRole() == 'tester';
+      return isVerified() && userExists() && getRole() == 'tester';
     }
 
     function isOwnerEmail() {
@@ -51,7 +56,7 @@ service cloud.firestore {
              isOwnerRole() ||
              isTeacherRole() ||
              (isVerified() && 
-              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+              userExists() &&
               'plan' in getUserDoc() &&
               (
                 (tier == 'pro' && (getUserDoc().plan == 'pro' || getUserDoc().plan == 'infinity')) ||
@@ -73,6 +78,12 @@ service cloud.firestore {
              (!('lastPaymentId' in data) || (data['lastPaymentId'] is string && data['lastPaymentId'].size() <= 128)) &&
              (!('billingCycle' in data) || (data['billingCycle'] is string && data['billingCycle'] in ['monthly', 'quarterly', 'annual'])) &&
              (!('planExpiresAt' in data) || data['planExpiresAt'] is string) &&
+             (!('isOnboarded' in data) || data['isOnboarded'] is bool) &&
+             (!('batchId' in data) || (data['batchId'] is string && data['batchId'].size() <= 128)) &&
+             (!('batchName' in data) || (data['batchName'] is string && data['batchName'].size() <= 200)) &&
+             (!('batchTier' in data) || (data['batchTier'] is string && data['batchTier'] in ['basic', 'standard', 'advanced'])) &&
+             (!('batchEnrolledAt' in data) || data['batchEnrolledAt'] is string) &&
+             (!('batchExpiresAt' in data) || data['batchExpiresAt'] is string) &&
              (!('streak' in data) || (
                data['streak'] is map &&
                (!('count' in data['streak']) || isNum(data['streak']['count'])) &&
@@ -286,7 +297,7 @@ service cloud.firestore {
                       )
                     )) || 
                     (isOwnerRole() && isValidUser(incoming()));
-      allow delete: if isOwnerRole();
+      allow delete: if isOwnerRole() || isOwnerEmail();
 
       match /plans/current {
         allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
@@ -356,21 +367,25 @@ service cloud.firestore {
       allow create, update, delete: if isOwnerRole();
     }
 
+    match /test/{docId} {
+      allow read: if true;
+    }
+
     match /lectures/{lectureId} {
-      allow get, list: if isVerified();
-      allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(lectureId) && isValidLecture(incoming()) &&
+      allow get, list: if true;
+      allow create: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidId(lectureId) && isValidLecture(incoming()) &&
                     (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string);
-      allow update: if (isOwnerRole() || isTeacherRole()) && isValidLecture(incoming()) &&
-                    (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isOwnerRole() || isTeacherRole();
+      allow update: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidLecture(incoming()) &&
+                    (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt || request.resource.data.createdAt is string);
+      allow delete: if isOwnerRole() || isTeacherRole() || isOwnerEmail();
     }
 
 
     match /liveClasses/{classId} {
-      allow get, list: if isVerified();
-      allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(classId) && isValidLiveClass(incoming());
-      allow update: if (isOwnerRole() || isTeacherRole()) && isValidLiveClass(incoming());
-      allow delete: if (isOwnerRole() || isTeacherRole());
+      allow get, list: if true;
+      allow create: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidId(classId) && isValidLiveClass(incoming());
+      allow update: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidLiveClass(incoming());
+      allow delete: if (isOwnerRole() || isTeacherRole() || isOwnerEmail());
 
 
       match /whiteboardStrokes/{strokeId} {
@@ -393,15 +408,31 @@ service cloud.firestore {
         allow create: if isVerified() && isValidId(reactionId) && isValidLiveReaction(incoming());
         allow delete: if (isOwnerRole() || isTeacherRole());
       }
+      match /doubts/{doubtId} {
+        allow get, list: if true;
+        allow create: if isVerified();
+        allow update: if isVerified() && (
+          resource.data.userId == request.auth.uid ||
+          isOwnerRole() ||
+          isTeacherRole() ||
+          isOwnerEmail()
+        );
+        allow delete: if isVerified() && (
+          resource.data.userId == request.auth.uid ||
+          isOwnerRole() ||
+          isTeacherRole() ||
+          isOwnerEmail()
+        );
+      }
     }
 
     match /customTests/{testId} {
       allow get, list: if isVerified();
-      allow create: if (isOwnerRole() || isTeacherRole()) && isValidId(testId) && isValidCustomTest(incoming()) &&
+      allow create: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidId(testId) && isValidCustomTest(incoming()) &&
                     (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string);
-      allow update: if (isOwnerRole() || isTeacherRole()) && isValidCustomTest(incoming()) &&
-                    (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
-      allow delete: if isOwnerRole() || isTeacherRole();
+      allow update: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidCustomTest(incoming()) &&
+                    (!('createdAt' in request.resource.data) || !('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt || request.resource.data.createdAt is string);
+      allow delete: if isOwnerRole() || isTeacherRole() || isOwnerEmail();
     }
 
     match /resourceFolders/{folderId} {
@@ -430,6 +461,16 @@ service cloud.firestore {
       allow get, list: if true;
       allow create: if (isOwnerRole() || isTeacherRole() || isOwnerEmail()) && isValidId(notificationId) && isValidNotification(incoming());
       allow update, delete: if isOwnerRole() || isTeacherRole() || isOwnerEmail();
+    }
+
+    match /batches/{batchId} {
+      allow get, list: if true;
+      allow create, update, delete: if isOwnerRole() || isOwnerEmail();
+    }
+
+    match /systemSettings/{settingId} {
+      allow get, list: if true;
+      allow create, update, delete: if isOwnerRole() || isOwnerEmail();
     }
   }
 }

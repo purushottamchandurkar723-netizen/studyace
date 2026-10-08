@@ -110,12 +110,17 @@ export default function Subscription({ navigateTo, showToast }: { navigateTo: (s
       <div className="bg-surface rounded-[40px] border border-border shadow-xl p-6 sm:p-8 relative overflow-hidden">
         <div className="flex flex-col sm:flex-row justify-between items-start gap-4 z-10 relative">
           <div className="space-y-1">
-            <span className="text-[10px] font-black uppercase tracking-[0.15em] text-ink3">Current Plan</span>
-            <div className="flex items-center gap-2">
+            <span className="text-[10px] font-black uppercase tracking-[0.15em] text-ink3">Current Academic Enrollment</span>
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xl font-bold font-display capitalize text-orange">
-                {currentPlan}
+                {profile?.batchTier ? `${profile.batchTier.toUpperCase()} TIER` : currentPlan}
               </span>
               <ShieldCheck className="w-5 h-5 text-orange" />
+              {profile?.batchName && (
+                <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-orange-lt text-orange border border-orange/20">
+                  {profile.batchName}
+                </span>
+              )}
             </div>
             {profile?.planExpiresAt && (
               <span className="text-[11px] text-ink3 block">
