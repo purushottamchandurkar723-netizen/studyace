@@ -5,7 +5,8 @@
 
 import React from 'react';
 import { Screen } from '../App';
-import { Home, FlaskConical, BarChart2, Calendar, ClipboardList, User } from 'lucide-react';
+import { Home, FlaskConical, BarChart2, Calendar, ClipboardList, User, Smartphone } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 
 interface BottomNavProps {
@@ -14,17 +15,23 @@ interface BottomNavProps {
 }
 
 export default function BottomNav({ currentScreen, navigateTo }: BottomNavProps) {
+  const { profile } = useAuth();
+  const isTeacher = profile?.role === 'teacher' || profile?.role === 'owner';
+
   const tabs = [
     { id: 'home' as Screen, label: 'Home', icon: Home },
+    ...(isTeacher ? [{ id: 'teacher-companion' as Screen, label: 'Companion', icon: Smartphone }] : []),
     { id: 'ai-tools' as Screen, label: 'AI', icon: FlaskConical },
     { id: 'tracker' as Screen, label: 'Progress', icon: BarChart2 },
-    { id: 'planner' as Screen, label: 'Path Planner', icon: Calendar },
-    { id: 'mistake-book' as Screen, label: 'Mistakes', icon: ClipboardList },
+    { id: 'planner' as Screen, label: 'Planner', icon: Calendar },
     { id: 'profile' as Screen, label: 'Profile', icon: User },
   ];
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 bg-surface/80 backdrop-blur-2xl border-t border-border px-2 pt-3 pb-8 flex justify-between items-center z-50 sm:hidden">
+    <div 
+      style={{ height: '100px' }}
+      className="fixed bottom-0 left-0 right-0 h-[100px] bg-surface/80 backdrop-blur-2xl border-t border-border px-2 pt-3 pb-8 flex justify-between items-center z-50 sm:hidden"
+    >
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = currentScreen === tab.id;

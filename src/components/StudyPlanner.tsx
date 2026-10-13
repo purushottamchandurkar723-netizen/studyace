@@ -23,7 +23,9 @@ import {
   ExternalLink,
   ClipboardList,
   Plus,
-  Download
+  Download,
+  Trash2,
+  Edit3
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { motion, AnimatePresence } from 'motion/react';
@@ -84,8 +86,42 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
   // Modals
   const [timerTask, setTimerTask] = useState<PlannerTask | null>(null);
   const [isCustomTaskModalOpen, setIsCustomTaskModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
 
   const daysOfWeek = ['Today', 'Tomorrow', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'];
+
+  const handleDeleteTask = (taskId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updatedPlan = weeklyPlan.map(day => ({
+      ...day,
+      tasks: day.tasks.filter(t => t.id !== taskId)
+    }));
+    setWeeklyPlan(updatedPlan);
+    saveItem('vidyaguru_weekly_plan', updatedPlan);
+    showToast('🗑️ Task removed from schedule');
+  };
+
+  const handleEditTask = (task: PlannerTask, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingTask(task);
+    setIsCustomTaskModalOpen(true);
+  };
+
+  const handleUpdateTask = (updatedTask: PlannerTask) => {
+    const updatedPlan = weeklyPlan.map((day, idx) => {
+      if (idx === activeDay) {
+        return {
+          ...day,
+          tasks: day.tasks.map(t => t.id === updatedTask.id ? updatedTask : t)
+        };
+      }
+      return day;
+    });
+    setWeeklyPlan(updatedPlan);
+    saveItem('vidyaguru_weekly_plan', updatedPlan);
+    setEditingTask(null);
+    showToast('✏️ Task updated successfully!');
+  };
 
   useEffect(() => {
     const savedPlan = loadItem<DailyPlan[]>('vidyaguru_weekly_plan', []);
@@ -742,14 +778,30 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
                               </div>
                             </div>
 
-                            {/* 1-Click Launch & Timer Buttons */}
-                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                            {/* Actions: Timer, Edit, Delete, Launch */}
+                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
                               <button
                                 onClick={() => setTimerTask(task)}
                                 className="w-8 h-8 rounded-xl bg-surface2 hover:bg-orange-lt hover:text-orange border border-border flex items-center justify-center text-ink3 transition-all cursor-pointer"
                                 title="Start Pomodoro Focus Timer"
                               >
                                 <Clock className="w-4 h-4" />
+                              </button>
+
+                              <button
+                                onClick={(e) => handleEditTask(task, e)}
+                                className="w-8 h-8 rounded-xl bg-surface2 hover:bg-orange-lt hover:text-orange border border-border flex items-center justify-center text-ink3 transition-all cursor-pointer"
+                                title="Edit Task Details"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                onClick={(e) => handleDeleteTask(task.id, e)}
+                                className="w-8 h-8 rounded-xl bg-surface2 hover:bg-red-50 hover:text-red-500 hover:border-red-200 border border-border flex items-center justify-center text-ink3 transition-all cursor-pointer"
+                                title="Delete Task"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
 
                               <button
@@ -943,12 +995,16 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
         />
       )}
 
-      {/* Custom Task Creation Modal */}
+      {/* Custom Task Creation & Edit Modal */}
       <AddCustomTaskModal
         isOpen={isCustomTaskModalOpen}
-        onClose={() => setIsCustomTaskModalOpen(false)}
+        onClose={() => {
+          setIsCustomTaskModalOpen(false);
+          setEditingTask(null);
+        }}
         dayIndex={activeDay}
         dayName={daysOfWeek[activeDay]}
+        initialTask={editingTask}
         onAddTask={(newTask) => {
           const updatedPlan = weeklyPlan.map((day, idx) => {
             if (idx === activeDay) {
@@ -963,6 +1019,7 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
           saveItem('vidyaguru_weekly_plan', updatedPlan);
           showToast(`Task added to ${daysOfWeek[activeDay]}!`);
         }}
+        onUpdateTask={handleUpdateTask}
       />
     </div>
   );

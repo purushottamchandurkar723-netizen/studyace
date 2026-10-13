@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Book, Plus, Trash2, MessageSquare, Sparkles, Wand2, FileText, ChevronRight, X, Send, BookOpen, Quote } from 'lucide-react';
+import { Book, Plus, Trash2, MessageSquare, Sparkles, Wand2, FileText, ChevronRight, X, Send, BookOpen, Quote, Edit3 } from 'lucide-react';
 import { cn, loadItem, saveItem } from '../lib/utils';
 import { getAIResponse } from '../services/geminiService';
 import { SUBJECTS } from '../constants';
@@ -29,7 +29,8 @@ export default function NotebookBuddy({ showToast }: NotebookBuddyProps) {
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [isAddingSource, setIsAddingSource] = useState(false);
-  const [newSource, setNewSource] = useState({ title: '', content: '', type: 'manual' as const });
+  const [editingSource, setEditingSource] = useState<Source | null>(null);
+  const [newSource, setNewSource] = useState<{ title: string; content: string; type: 'manual' | 'chapter' }>({ title: '', content: '', type: 'manual' });
   
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -41,24 +42,37 @@ export default function NotebookBuddy({ showToast }: NotebookBuddyProps) {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chat, isTyping]);
 
+  const handleEditSource = (s: Source) => {
+    setEditingSource(s);
+    setNewSource({ title: s.title, content: s.content, type: s.type });
+    setIsAddingSource(true);
+  };
+
   const addManualSource = () => {
-    if (!newSource.title || !newSource.content) {
+    if (!newSource.title.trim() || !newSource.content.trim()) {
       showToast('Please fill both title and content.');
       return;
     }
-    const source: Source = {
-      id: Date.now().toString(),
-      ...newSource
-    };
-    setSources(prev => [...prev, source]);
+
+    if (editingSource) {
+      setSources(prev => prev.map(s => s.id === editingSource.id ? { ...s, title: newSource.title.trim(), content: newSource.content.trim() } : s));
+      showToast('✏️ Source updated successfully!');
+      setEditingSource(null);
+    } else {
+      const source: Source = {
+        id: Date.now().toString(),
+        ...newSource
+      };
+      setSources(prev => [...prev, source]);
+      showToast('Source added to notebook!');
+    }
     setNewSource({ title: '', content: '', type: 'manual' });
     setIsAddingSource(false);
-    showToast('Source added to notebook!');
   };
 
   const deleteSource = (id: string) => {
     setSources(prev => prev.filter(s => s.id !== id));
-    showToast('Source removed.');
+    showToast('🗑️ Source removed.');
   };
 
   const generateGroundedResponse = async () => {
@@ -237,12 +251,22 @@ ${currentInput}
                           <span className="text-[8px] font-black uppercase text-ink3 tracking-widest">{s.type === 'chapter' ? 'Imported' : 'Manual Entry'}</span>
                         </div>
                       </div>
-                      <button 
-                        onClick={() => deleteSource(s.id)}
-                        className="p-2 text-ink3 hover:text-red-500 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button 
+                          onClick={() => handleEditSource(s)}
+                          className="p-1.5 text-ink3 hover:text-orange hover:bg-surface2 rounded-lg transition-colors cursor-pointer"
+                          title="Edit Source"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button 
+                          onClick={() => deleteSource(s.id)}
+                          className="p-1.5 text-ink3 hover:text-red-500 hover:bg-surface2 rounded-lg transition-colors cursor-pointer"
+                          title="Delete Source"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                     <p className="text-[10px] text-ink2 line-clamp-3 leading-relaxed mb-4">{s.content}</p>
                     <button 
@@ -343,12 +367,16 @@ ${currentInput}
             >
               <div className="flex justify-between items-center">
                 <div className="space-y-1">
-                  <h3 className="text-xl font-display">Add Knowledge Source</h3>
-                  <p className="text-[10px] text-ink3 uppercase font-black tracking-widest">Manual Entry</p>
+                  <h3 className="text-xl font-display">{editingSource ? 'Edit Knowledge Source' : 'Add Knowledge Source'}</h3>
+                  <p className="text-[10px] text-ink3 uppercase font-black tracking-widest">{editingSource ? 'Update Notes' : 'Manual Entry'}</p>
                 </div>
                 <button 
-                  onClick={() => setIsAddingSource(false)}
-                  className="p-2 hover:bg-surface2 rounded-full transition-colors"
+                  onClick={() => {
+                    setIsAddingSource(false);
+                    setEditingSource(null);
+                    setNewSource({ title: '', content: '', type: 'manual' });
+                  }}
+                  className="p-2 hover:bg-surface2 rounded-full transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -377,9 +405,9 @@ ${currentInput}
 
               <button 
                 onClick={addManualSource}
-                className="w-full py-4 bg-orange text-white rounded-2xl font-bold text-sm shadow-xl shadow-orange/20 hover:-translate-y-1 transition-all active:scale-[0.98]"
+                className="w-full py-4 bg-orange text-white rounded-2xl font-bold text-sm shadow-xl shadow-orange/20 hover:-translate-y-1 transition-all active:scale-[0.98] cursor-pointer"
               >
-                Save to Notebook
+                {editingSource ? 'Save Changes' : 'Save to Notebook'}
               </button>
             </motion.div>
           </div>

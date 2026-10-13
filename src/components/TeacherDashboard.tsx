@@ -1,8 +1,10 @@
 import LiveStudioModal from './LiveStudioModal';
 import LiveClassMonitor from './LiveClassMonitor';
+import LivePreFlightModal from './LivePreFlightModal';
+import LiveCompanionMonitor from './LiveCompanionMonitor';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Video, MessageCircle, BarChart2, Calendar, Plus, Trash, Check, X, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Video, MessageCircle, BarChart2, Calendar, Plus, Trash, Check, X, ShieldAlert, Edit, Smartphone, Sparkles, Activity } from 'lucide-react';
 import { Screen } from '../App';
 import { useAuth } from '../context/AuthContext';
 import { saveItem, loadItem } from '../lib/utils';
@@ -20,6 +22,8 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
   
   const [activeStudioClass, setActiveStudioClass] = useState<any>(null);
   const [activeMonitorClass, setActiveMonitorClass] = useState<any>(null);
+  const [preFlightClass, setPreFlightClass] = useState<any>(null);
+  const [activeCompanionClass, setActiveCompanionClass] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'schedule' | 'doubts' | 'metrics'>('schedule');
 
   useEffect(() => {
@@ -94,10 +98,50 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
   const handleRemoveClass = async (id: string) => {
     try {
       await deleteDoc(doc(db, 'liveClasses', id));
-      showToast('Lecture removed.');
-    } catch(e) {
+      showToast('🗑️ Lecture removed.');
+    } catch(e: any) {
       console.error(e);
+      showToast('❌ Failed to remove lecture: ' + (e.message || e));
     }
+  };
+
+  // Edit Scheduled Class State
+  const [editingClass, setEditingClass] = useState<any | null>(null);
+  const [editTopic, setEditTopic] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editSubj, setEditSubj] = useState('Science');
+
+  const openEditClass = (cls: any) => {
+    setEditingClass(cls);
+    setEditTopic(cls.topic || '');
+    setEditTime(cls.time || '');
+    setEditSubj(cls.subject || 'Science');
+  };
+
+  const handleUpdateClass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingClass || !editTopic.trim() || !editTime.trim()) {
+      showToast('⚠️ Topic and time are required.');
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'liveClasses', editingClass.id), {
+        topic: editTopic.trim(),
+        time: editTime.trim(),
+        subject: editSubj
+      });
+      showToast('✏️ Lecture updated successfully!');
+      setEditingClass(null);
+    } catch (e: any) {
+      showToast('❌ Failed to update lecture: ' + (e.message || e));
+    }
+  };
+
+  const handleDeleteDoubt = (id: number) => {
+    const updated = doubts.filter(d => d.id !== id);
+    setDoubts(updated);
+    saveItem('vidyaguru_doubts', updated);
+    showToast('🗑️ Doubt removed.');
   };
 
   const [resourceModalClassId, setResourceModalClassId] = useState<string | null>(null);
@@ -241,109 +285,130 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
             </div>
 
             <div>
-              <h3 className="text-sm font-black uppercase tracking-widest text-ink3 mb-3">Upcoming Lectures</h3>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                <h3 className="text-sm font-black uppercase tracking-widest text-ink3">Upcoming Lectures</h3>
+                <div className="text-[11px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1 rounded-full flex items-center gap-1.5 w-fit">
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Dual Device Ready: Stream on Laptop • Monitor Doubts/Polls on Phone</span>
+                </div>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {liveClasses.map(cls => (
-                  <div key={cls.id} className={`p-5 border ${cls.isStreaming ? 'border-red-500 bg-red-50/10' : 'border-border bg-surface'} rounded-2xl flex items-center justify-between hover:border-indigo-300 transition-all`}>
-                     <div className="flex items-center gap-4">
-                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${cls.isStreaming ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-indigo-50 text-indigo-600'}`}>
-                         <Video className="w-6 h-6" />
+                  <div key={cls.id} className={`p-5 border ${cls.isStreaming ? 'border-red-500 bg-red-50/10' : 'border-border bg-surface'} rounded-2xl flex flex-col gap-3 hover:border-indigo-300 transition-all`}>
+                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                       <div className="flex items-center gap-4">
+                         <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${cls.isStreaming ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-indigo-50 text-indigo-600'}`}>
+                           <Video className="w-6 h-6" />
+                         </div>
+                         <div>
+                           <div className="flex items-center gap-2">
+                             <h4 className="font-bold text-ink text-base">{cls.topic}</h4>
+                             {cls.isStreaming && (
+                               <span className="flex items-center gap-1 text-[9px] uppercase font-black tracking-widest bg-red-500 text-white px-2 py-0.5 rounded-full animate-pulse">
+                                 <span className="w-1.5 h-1.5 bg-white rounded-full"></span> Live
+                               </span>
+                             )}
+                           </div>
+                           <div className="flex gap-2 text-xs text-ink3 font-medium mt-1 items-center">
+                             <span className="bg-surface2 px-2 py-0.5 rounded text-[10px] uppercase font-black">{cls.subject}</span>
+                             <span>{cls.time}</span>
+                           </div>
+                         </div>
                        </div>
-                       <div>
-                         <div className="flex items-center gap-2">
-                           <h4 className="font-bold text-ink text-base">{cls.topic}</h4>
-                           {cls.isStreaming && (
-                             <span className="flex items-center gap-1 text-[9px] uppercase font-black tracking-widest bg-red-500 text-white px-2 py-0.5 rounded-full animate-pulse">
-                               <span className="w-1.5 h-1.5 bg-white rounded-full"></span> Live
-                             </span>
-                           )}
-                         </div>
-                         <div className="flex gap-2 text-xs text-ink3 font-medium mt-1 items-center">
-                           <span className="bg-surface2 px-2 py-0.5 rounded text-[10px] uppercase font-black">{cls.subject}</span>
-                           <span>{cls.time}</span>
-                         </div>
+                       <div className="flex items-center gap-1.5 flex-wrap">
+                         <button
+                           onClick={() => openEditClass(cls)}
+                           className="p-1.5 text-slate-400 hover:text-orange hover:bg-orange-lt rounded-lg transition-colors cursor-pointer"
+                           title="Edit Lecture Details"
+                         >
+                           <Edit className="w-4 h-4" />
+                         </button>
+                         <button
+                           onClick={() => setResourceModalClassId(cls.id)}
+                           className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100 cursor-pointer"
+                           title="Add Resource"
+                         >
+                           Add Resource
+                         </button>
+                         <button
+                           onClick={() => setActiveMonitorClass(cls)}
+                           className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-surface2 text-ink2 hover:bg-surface hover:text-ink cursor-pointer"
+                         >
+                           Monitor
+                         </button>
+                         <button
+                           onClick={() => setActiveCompanionClass(cls)}
+                           className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center gap-1 cursor-pointer border border-indigo-200/50"
+                           title="Open 2nd Device Companion (Chats, Doubts, Polls & Truth Check)"
+                         >
+                           <Smartphone className="w-3.5 h-3.5" />
+                           <span>2nd Device Companion</span>
+                         </button>
+                         <button
+                           onClick={async () => {
+                             const initialSlides = [
+                               { id: '1', type: 'image', url: 'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&q=80&w=1600' },
+                               { id: '2', type: 'image', url: 'https://images.unsplash.com/photo-1587620962725-abab7fe55159?auto=format&fit=crop&q=80&w=1600' },
+                               { id: '3', type: 'image', url: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&q=80&w=1600' }
+                             ];
+                             await updateDoc(doc(db, 'liveClasses', cls.id), {
+                               presentation: { slides: initialSlides, currentSlideIndex: 0 },
+                               displayMode: 'presentation'
+                             });
+                           }}
+                           className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-purple-50 text-purple-600 hover:bg-purple-100 cursor-pointer"
+                           title="Upload PPT"
+                         >
+                           Upload PPT
+                         </button>
+                         <button
+                           onClick={async () => {
+                             await updateDoc(doc(db, 'liveClasses', cls.id), {
+                               presentation: { slides: [{ id: Date.now().toString(), type: 'empty' }], currentSlideIndex: 0 },
+                               isWhiteboardActive: true,
+                               displayMode: 'presentation'
+                             });
+                           }}
+                           className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-blue-50 text-blue-600 hover:bg-blue-100 cursor-pointer"
+                           title="Empty Slide"
+                         >
+                           Empty Slide
+                         </button>
+                         <button
+                           onClick={() => {
+                             if (cls.isStreaming) {
+                               setActiveStudioClass(cls);
+                             } else {
+                               setPreFlightClass(cls);
+                             }
+                           }}
+                           className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer flex items-center gap-1 ${cls.isStreaming ? 'bg-red-500 hover:bg-red-600 text-white shadow-xs font-bold' : 'bg-orange hover:bg-orange/90 text-white shadow-xs font-bold'}`}
+                         >
+                           <Video className="w-3.5 h-3.5" />
+                           {cls.isStreaming ? 'Enter Studio' : 'Go Live'}
+                         </button>
+                         <button onClick={() => handleRemoveClass(cls.id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Delete Lecture">
+                           <Trash className="w-5 h-5" />
+                         </button>
                        </div>
                      </div>
-                     <div className="flex items-center gap-2">
-                       <button
-                         onClick={() => handleAddResource(cls.id, cls.resources)}
-                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100"
-                         title="Add Resource"
-                       >
-                         Add Resource
-                       </button>
-                       <button
-                         onClick={() => setActiveMonitorClass(cls)}
-                         className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-indigo-50 text-indigo-600 hover:bg-indigo-100`}
-                       >
-                         Monitor
-                       </button>
-                       <button
-                         onClick={async () => {
-                           const initialSlides = [
-                             { id: '1', type: 'image', url: 'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&q=80&w=1600' },
-                             { id: '2', type: 'image', url: 'https://images.unsplash.com/photo-1587620962725-abab7fe55159?auto=format&fit=crop&q=80&w=1600' },
-                             { id: '3', type: 'image', url: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&q=80&w=1600' }
-                           ];
-                           await updateDoc(doc(db, 'liveClasses', cls.id), {
-                             presentation: { slides: initialSlides, currentSlideIndex: 0 },
-                             displayMode: 'presentation'
-                           });
-                         }}
-                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-purple-50 text-purple-600 hover:bg-purple-100"
-                         title="Upload PPT"
-                       >
-                         Upload PPT
-                       </button>
-                       <button
-                         onClick={async () => {
-                           await updateDoc(doc(db, 'liveClasses', cls.id), {
-                             presentation: { slides: [{ id: Date.now().toString(), type: 'empty' }], currentSlideIndex: 0 },
-                             isWhiteboardActive: true,
-                             displayMode: 'presentation'
-                           });
-                         }}
-                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-blue-50 text-blue-600 hover:bg-blue-100"
-                         title="Empty Slide"
-                       >
-                         Empty Slide
-                       </button>
-                       <button
-                         onClick={() => setActiveStudioClass(cls)}
-                         className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors ${cls.isStreaming ? 'bg-slate-200 text-slate-600 hover:bg-slate-300' : 'bg-red-50 text-red-600 hover:bg-red-100'}`}
-                       >
-                         {cls.isStreaming ? 'Enter Studio' : 'Go Live'}
-                       </button>
-                       <button
-                         onClick={() => setResourceModalClassId(cls.id)}
-                         className="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-colors bg-green-50 text-green-600 hover:bg-green-100 cursor-pointer"
-                         title="Attach Resource"
-                       >
-                         + Resource
-                       </button>
-                       <button onClick={() => handleRemoveClass(cls.id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer" title="Delete Lecture">
-                         <Trash className="w-5 h-5" />
-                       </button>
-                     </div>
-                   </div>
-                   {cls.resources && cls.resources.length > 0 && (
-                     <div className="pt-2 border-t border-border/50 flex flex-wrap gap-2 items-center">
-                       <span className="text-[9px] font-black uppercase tracking-wider text-ink3">Resources:</span>
-                       {cls.resources.map((r: any) => (
-                         <div key={r.id || r.title} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface2 border border-border text-xs text-ink">
-                           <span className="font-semibold text-[11px] truncate max-w-[150px]">{r.title}</span>
-                           <button
-                             onClick={() => handleRemoveResource(cls.id, r.id)}
-                             title="Delete Resource"
-                             className="text-ink3 hover:text-red-500 cursor-pointer p-0.5"
-                           >
-                             <X className="w-3 h-3" />
-                           </button>
-                         </div>
-                       ))}
-                     </div>
-                   )}
-                     </div>
+                     {cls.resources && cls.resources.length > 0 && (
+                       <div className="pt-2 border-t border-border/50 flex flex-wrap gap-2 items-center">
+                         <span className="text-[9px] font-black uppercase tracking-wider text-ink3">Resources:</span>
+                         {cls.resources.map((r: any) => (
+                           <div key={r.id || r.title} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface2 border border-border text-xs text-ink">
+                             <span className="font-semibold text-[11px] truncate max-w-[150px]">{r.title}</span>
+                             <button
+                               onClick={() => handleRemoveResource(cls.id, r.id)}
+                               title="Delete Resource"
+                               className="text-ink3 hover:text-red-500 cursor-pointer p-0.5"
+                             >
+                               <X className="w-3 h-3" />
+                             </button>
+                           </div>
+                         ))}
+                       </div>
+                     )}
                   </div>
                 ))}
               </div>
@@ -355,19 +420,36 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
         {activeTab === 'doubts' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
             {doubts.map(doubt => (
-              <div key={doubt.id} className={`p-5 rounded-2xl border transition-all \${doubt.status === 'resolved' ? 'bg-surface border-border opacity-70' : 'bg-orange-lt border-orange/40 shadow-sm'}`}>
+              <div key={doubt.id} className={`p-5 rounded-2xl border transition-all ${doubt.status === 'resolved' ? 'bg-surface border-border opacity-70' : 'bg-orange-lt border-orange/40 shadow-sm'}`}>
                 <div className="flex justify-between items-start mb-2">
-                  <span className="font-bold text-ink">{doubt.student}</span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider \${doubt.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange text-white'}`}>
-                    {doubt.status}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-ink">{doubt.student}</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${doubt.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange text-white'}`}>
+                      {doubt.status}
+                    </span>
+                  </div>
+                  <button 
+                    onClick={() => handleDeleteDoubt(doubt.id)} 
+                    className="p-1.5 text-ink3 hover:text-red-500 hover:bg-surface2 rounded-lg transition-colors cursor-pointer"
+                    title="Delete Doubt"
+                  >
+                    <Trash className="w-3.5 h-3.5" />
+                  </button>
                 </div>
                 <p className="text-sm text-ink2 mb-4">{doubt.question}</p>
                 
-                {doubt.status === 'resolved' ? (
-                  <div className="bg-surface2 p-3 rounded-xl border border-border/50 text-xs text-ink2 flex items-start gap-2">
-                    <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <span><strong className="text-ink">Your Reply:</strong> {doubt.reply}</span>
+                {doubt.status === 'resolved' && replyingTo !== doubt.id ? (
+                  <div className="bg-surface2 p-3 rounded-xl border border-border/50 text-xs text-ink2 flex items-center justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span><strong className="text-ink">Your Reply:</strong> {doubt.reply}</span>
+                    </div>
+                    <button 
+                      onClick={() => { setReplyingTo(doubt.id); setReplyText(doubt.reply || ''); }}
+                      className="px-2 py-1 text-[10px] font-bold text-orange hover:bg-orange-lt rounded-lg transition-colors cursor-pointer shrink-0"
+                    >
+                      Edit Reply
+                    </button>
                   </div>
                 ) : (
                   <div>
@@ -381,12 +463,12 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
                           className="w-full p-3 text-sm bg-surface border border-orange focus:border-orange rounded-xl focus:outline-none min-h-[80px]"
                         />
                         <div className="flex gap-2 justify-end">
-                          <button onClick={() => { setReplyingTo(null); setReplyText(''); }} className="px-4 py-2 text-xs font-bold text-ink2 hover:bg-surface2 rounded-lg">Cancel</button>
-                          <button onClick={() => handleReplyDoubt(doubt.id)} className="px-4 py-2 text-xs font-bold bg-orange text-white rounded-lg hover:bg-orange/90">Send Reply</button>
+                          <button onClick={() => { setReplyingTo(null); setReplyText(''); }} className="px-4 py-2 text-xs font-bold text-ink2 hover:bg-surface2 rounded-lg cursor-pointer">Cancel</button>
+                          <button onClick={() => handleReplyDoubt(doubt.id)} className="px-4 py-2 text-xs font-bold bg-orange text-white rounded-lg hover:bg-orange/90 cursor-pointer">Save Reply</button>
                         </div>
                       </div>
                     ) : (
-                      <button onClick={() => { setReplyingTo(doubt.id); setReplyText(''); }} className="text-xs font-bold text-orange hover:text-orange/80 flex items-center gap-1">
+                      <button onClick={() => { setReplyingTo(doubt.id); setReplyText(''); }} className="text-xs font-bold text-orange hover:text-orange/80 flex items-center gap-1 cursor-pointer">
                         Respond to Doubt
                       </button>
                     )}
@@ -460,7 +542,111 @@ export default function TeacherDashboard({ navigateTo, showToast }: TeacherDashb
           </motion.div>
         )}
       </div>
-        {activeMonitorClass && (
+        {/* EDIT LIVE CLASS MODAL */}
+      {editingClass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-fadeIn">
+          <div className="max-w-md w-full bg-surface border border-border rounded-3xl p-6 shadow-2xl relative text-left space-y-4 animate-scaleIn">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <span className="p-2 bg-orange-lt text-orange rounded-xl">
+                  <Calendar className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="font-bold text-sm text-ink">Edit Scheduled Lecture</h3>
+                  <p className="text-[10px] text-ink3">Modify subject, topic, and live stream timing</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingClass(null)}
+                className="p-1.5 text-ink3 hover:text-ink hover:bg-surface2 rounded-full border border-border transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateClass} className="space-y-4">
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Topic / Title *
+                </label>
+                <input
+                  type="text"
+                  value={editTopic}
+                  onChange={(e) => setEditTopic(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3.5 py-2.5 text-xs text-ink font-semibold focus:outline-none focus:border-indigo-500"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Subject
+                </label>
+                <select
+                  value={editSubj}
+                  onChange={(e) => setEditSubj(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3 py-2 text-xs text-ink font-semibold focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="Mathematics">Mathematics</option>
+                  <option value="Science">Science</option>
+                  <option value="Social Science">Social Science</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-ink3 block mb-1">
+                  Scheduled Time *
+                </label>
+                <input
+                  type="text"
+                  value={editTime}
+                  onChange={(e) => setEditTime(e.target.value)}
+                  className="w-full bg-surface2 border border-border rounded-xl px-3.5 py-2.5 text-xs text-ink font-semibold focus:outline-none focus:border-indigo-500"
+                  required
+                />
+              </div>
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingClass(null)}
+                  className="px-4 py-2.5 rounded-xl border border-border text-xs font-bold text-ink2 hover:bg-surface2 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-indigo-700 transition-all shadow-md shadow-indigo-200 cursor-pointer active:scale-95"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {preFlightClass && (
+        <LivePreFlightModal
+          cls={preFlightClass}
+          onClose={() => setPreFlightClass(null)}
+          onProceedToLive={() => {
+            const clsTarget = preFlightClass;
+            setPreFlightClass(null);
+            setActiveStudioClass(clsTarget);
+          }}
+        />
+      )}
+
+      {activeCompanionClass && (
+        <LiveCompanionMonitor
+          cls={activeCompanionClass}
+          onClose={() => setActiveCompanionClass(null)}
+        />
+      )}
+
+      {activeMonitorClass && (
         <LiveClassMonitor cls={activeMonitorClass} onClose={() => setActiveMonitorClass(null)} />
       )}
       {activeStudioClass && (

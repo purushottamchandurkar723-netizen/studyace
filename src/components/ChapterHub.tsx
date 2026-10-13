@@ -9,12 +9,12 @@ import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, BookOpen, Zap, HelpCircle, GraduationCap, Video, Play, ChevronRight, CheckCircle, Brain, Eye, EyeOff, RefreshCw, ListFilter, Target, Presentation, Upload, Image as ImageIcon, Camera, Info, Save, Award, Plus, Trash2, Calendar, ArrowUpRight, Sparkles, Check, X, Calculator, FileSpreadsheet, Compass, Paintbrush, Palette, FolderOpen } from 'lucide-react';
+import { ArrowLeft, BookOpen, Zap, HelpCircle, GraduationCap, Video, Play, ChevronRight, CheckCircle, Brain, Eye, EyeOff, RefreshCw, ListFilter, Target, Presentation, Upload, Image as ImageIcon, Camera, Info, Save, Award, Plus, Trash2, Calendar, ArrowUpRight, Sparkles, Check, X, Calculator, FileSpreadsheet, Compass, Paintbrush, Palette, FolderOpen, Edit3 } from 'lucide-react';
 import ChapterResourcesTab from './ChapterResourcesTab';
 import Markdown from 'react-markdown';
 import { cn, loadItem, saveItem, safeFetchJson } from '../lib/utils';
 import { getAIResponse, fetchTopicsForChapter, fetchDiagramQuestions, evaluateDiagramImage, fetchInteractiveDiagrams, fetchQBankHint, evaluateQBankAnswer, evaluateQBankAnswerWithImage, fetchQBankSimilarQuestion, fetchFormulasForChapter, fetchStudyGuideForChapter } from '../services/geminiService';
-import { getChapterPYQs, addRealPYQ, deleteRealPYQ, RealPYQ } from '../services/pyqService';
+import { getChapterPYQs, addRealPYQ, updateRealPYQ, deleteRealPYQ, RealPYQ } from '../services/pyqService';
 import { getYouTubeRecommendation, getPreferredTeacher, setPreferredTeacher, POPULAR_TEACHERS, getChapterVideos, getSavedVideoNotes, saveSavedVideoNotes, YouTubeVideoItem } from '../lib/videoUtils';
 import { compressImage } from '../utils/imageCompressor';
 import { recordEvent } from '../services/analytics';
@@ -1277,7 +1277,19 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
   const [newPyqType, setNewPyqType] = useState<'MCQ' | 'Short Answer' | 'Long Answer' | 'Competency'>('Short Answer');
   const [newPyqSource, setNewPyqSource] = useState('');
   const [showAddPyqForm, setShowAddPyqForm] = useState(false);
+  const [editingPyqId, setEditingPyqId] = useState<string | null>(null);
   const [revealedPyq, setRevealedPyq] = useState<Record<string, boolean>>({});
+
+  const handleEditPyq = (pyq: RealPYQ) => {
+    setEditingPyqId(pyq.id);
+    setNewPyqQuestion(pyq.question);
+    setNewPyqAnswer(pyq.answer);
+    setNewPyqYear(pyq.year || 2024);
+    setNewPyqMarks(pyq.marks || 3);
+    setNewPyqType(pyq.type || 'Short Answer');
+    setNewPyqSource(pyq.source || '');
+    setShowAddPyqForm(true);
+  };
 
   // YouTube Study Desk state definitions
   const [chapterVideos, setChapterVideos] = useState<YouTubeVideoItem[]>([]);
@@ -3992,30 +4004,52 @@ Return ONLY valid JSON (no markdown, no extra text):
                                 return;
                               }
                               try {
-                                const added = await addRealPYQ({
-                                  subjectKey,
-                                  chapterName: selectedCh,
-                                  question: newPyqQuestion,
-                                  answer: newPyqAnswer,
-                                  year: newPyqYear,
-                                  marks: newPyqMarks,
-                                  type: newPyqType,
-                                  source: newPyqSource || 'CBSE Board'
-                                });
-                                setPyqs(prev => [added, ...prev]);
-                                showToast("Real board question added successfully!");
+                                if (editingPyqId) {
+                                  await updateRealPYQ(editingPyqId, {
+                                    question: newPyqQuestion.trim(),
+                                    answer: newPyqAnswer.trim(),
+                                    year: newPyqYear,
+                                    marks: newPyqMarks,
+                                    type: newPyqType,
+                                    source: newPyqSource || 'CBSE Board'
+                                  });
+                                  setPyqs(prev => prev.map(p => p.id === editingPyqId ? {
+                                    ...p,
+                                    question: newPyqQuestion.trim(),
+                                    answer: newPyqAnswer.trim(),
+                                    year: newPyqYear,
+                                    marks: newPyqMarks,
+                                    type: newPyqType,
+                                    source: newPyqSource || 'CBSE Board'
+                                  } : p));
+                                  showToast("✏️ Board question updated successfully!");
+                                } else {
+                                  const added = await addRealPYQ({
+                                    subjectKey,
+                                    chapterName: selectedCh,
+                                    question: newPyqQuestion.trim(),
+                                    answer: newPyqAnswer.trim(),
+                                    year: newPyqYear,
+                                    marks: newPyqMarks,
+                                    type: newPyqType,
+                                    source: newPyqSource || 'CBSE Board'
+                                  });
+                                  setPyqs(prev => [added, ...prev]);
+                                  showToast("Real board question added successfully!");
+                                }
                                 // Reset
+                                setEditingPyqId(null);
                                 setNewPyqQuestion('');
                                 setNewPyqAnswer('');
                                 setNewPyqSource('');
                                 setShowAddPyqForm(false);
                               } catch (err) {
-                                showToast("Failed to add question.");
+                                showToast("Failed to save question.");
                               }
                             }}
                             className="bg-surface p-6 rounded-[32px] border flex flex-col gap-4 border-emerald-500/20 shadow-sm"
                           >
-                            <h4 className="text-xs font-black uppercase tracking-widest text-ink font-sans">Contribute Authentic Board Question</h4>
+                            <h4 className="text-xs font-black uppercase tracking-widest text-ink font-sans">{editingPyqId ? "Edit Authentic Board Question" : "Contribute Authentic Board Question"}</h4>
                             
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                               <div className="space-y-1">
@@ -4153,18 +4187,28 @@ Return ONLY valid JSON (no markdown, no extra text):
                                 <div className="flex items-center gap-1.5">
                                   <span className="text-[9px] font-mono text-ink3 font-bold uppercase select-none">{pyq.source || "CBSE Paper"}</span>
                                   {pyq.addedByUser && (
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        await deleteRealPYQ(pyq.id, subjectKey, selectedCh);
-                                        setPyqs(prev => prev.filter(p => p.id !== pyq.id));
-                                        showToast("Question deleted from board database.");
-                                      }}
-                                      className="p-1 rounded-md text-red-500 hover:bg-red-50 hover:text-red-600 transition-all opacity-0 group-hover:opacity-100"
-                                      title="Delete custom question"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleEditPyq(pyq)}
+                                        className="p-1 rounded-md text-slate-400 hover:bg-surface2 hover:text-orange transition-all cursor-pointer"
+                                        title="Edit custom question"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          await deleteRealPYQ(pyq.id, subjectKey, selectedCh);
+                                          setPyqs(prev => prev.filter(p => p.id !== pyq.id));
+                                          showToast("🗑️ Question deleted from board database.");
+                                        }}
+                                        className="p-1 rounded-md text-red-500 hover:bg-red-50 hover:text-red-600 transition-all cursor-pointer"
+                                        title="Delete custom question"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               </div>

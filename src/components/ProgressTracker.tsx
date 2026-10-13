@@ -114,8 +114,6 @@ export default function ProgressTracker({ navigateTo, showToast }: TrackerProps)
   }, [records]);
 
   const clearProgress = async () => {
-    if (!confirm('Delete all saved progress? This cannot be undone.')) return;
-    
     saveItem('vidypath_progress_v4', {});
     setAllProg({});
     
@@ -130,8 +128,7 @@ export default function ProgressTracker({ navigateTo, showToast }: TrackerProps)
         console.error('Failed to clear cloud progress:', err);
       }
     }
-    showToast('All progress cleared.');
-    window.location.reload();
+    showToast('🗑️ All progress cleared.');
   };
 
   return (

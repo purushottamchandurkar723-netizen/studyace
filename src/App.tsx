@@ -40,6 +40,7 @@ import AuthModal from './components/AuthModal';
 import AdminDashboard from './components/AdminDashboard';
 import TesterDashboard from './components/TesterDashboard';
 import TeacherDashboard from './components/TeacherDashboard';
+import TeacherCompanionHub from './components/TeacherCompanionHub';
 
 import Subscription from './components/Subscription';
 import ResourceLibrary from './components/ResourceLibrary';
@@ -74,6 +75,7 @@ export type Screen =
   | 'exam-readiness'
   | 'admin-dashboard'
   | 'teacher-dashboard'
+  | 'teacher-companion'
   | 'subscription'
   | 'resources'
   | 'dpp';
@@ -81,7 +83,15 @@ export type Screen =
 function AppInner() {
   const { user, profile, loading, isAuthModalOpen, setAuthModalOpen, selectedClass, setSelectedClass, updateProfileCustom } = useAuth();
   const { settings, loading: settingsLoading } = useSettings();
-  const [screen, setScreen] = useState<Screen>('home');
+  const [screen, setScreen] = useState<Screen>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('screen') === 'companion' || params.get('companion') === 'true') {
+        return 'teacher-companion';
+      }
+    } catch (e) {}
+    return 'home';
+  });
   const [onboardClass, setOnboardClass] = useState<string>('');
   const [currentSubject, setCurrentSubject] = useState<string | null>(null);
   const [selectedChapter, setSelectedChapter] = useState<number | null>(null);
@@ -263,6 +273,9 @@ function AppInner() {
             )}
             {screen === 'teacher-dashboard' && (
               <TeacherDashboard navigateTo={navigateTo} showToast={showToast} />
+            )}
+            {screen === 'teacher-companion' && (
+              <TeacherCompanionHub navigateTo={navigateTo} showToast={showToast} />
             )}
             {screen === 'dpp' && (
               <DailyDPP navigateTo={navigateTo} showToast={showToast} />

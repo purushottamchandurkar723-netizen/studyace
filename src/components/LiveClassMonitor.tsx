@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { MessageSquare, BarChart2, HelpCircle, X, Check, Power, AlertTriangle, Users } from 'lucide-react';
+import { MessageSquare, BarChart2, HelpCircle, X, Check, Power, AlertTriangle, Users, Trash2, CheckCircle2 } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { doc, onSnapshot, collection, updateDoc, query, orderBy, deleteDoc, addDoc, serverTimestamp } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +16,7 @@ export default function LiveClassMonitor({ cls, onClose }: LiveClassMonitorProps
   const [activeTab, setActiveTab] = useState<'chat' | 'polls' | 'doubts'>('chat');
   const [classData, setClassData] = useState<any>(cls);
   const [pollResults, setPollResults] = useState<any>(null);
+  const [doubts, setDoubts] = useState<any[]>([]);
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'liveClasses', cls.id), (docSnap) => {
@@ -25,6 +26,34 @@ export default function LiveClassMonitor({ cls, onClose }: LiveClassMonitorProps
     });
     return () => unsub();
   }, [cls.id]);
+
+  useEffect(() => {
+    const q = query(collection(db, 'liveClasses', cls.id, 'doubts'), orderBy('timestamp', 'desc'));
+    const unsub = onSnapshot(q, (snapshot) => {
+      const list: any[] = [];
+      snapshot.forEach(docSnap => list.push({ id: docSnap.id, ...(docSnap.data() as any) }));
+      setDoubts(list);
+    });
+    return () => unsub();
+  }, [cls.id]);
+
+  const handleMarkSolved = async (doubtId: string, currentStatus: string) => {
+    try {
+      await updateDoc(doc(db, 'liveClasses', cls.id, 'doubts', doubtId), {
+        status: currentStatus === 'solved' ? 'pending' : 'solved'
+      });
+    } catch(e) {
+      console.error("Failed to update doubt status", e);
+    }
+  };
+
+  const handleDeleteDoubt = async (doubtId: string) => {
+    try {
+      await deleteDoc(doc(db, 'liveClasses', cls.id, 'doubts', doubtId));
+    } catch(e) {
+      console.error("Failed to delete doubt", e);
+    }
+  };
 
   const activePoll = classData?.activePoll;
   const isChatEnabled = classData?.isChatEnabled !== false; // Default true
@@ -240,17 +269,55 @@ export default function LiveClassMonitor({ cls, onClose }: LiveClassMonitorProps
 
         {activeTab === 'doubts' && (
           <div className="h-full flex flex-col p-6 max-w-4xl mx-auto w-full">
-            <h2 className="font-black text-2xl text-ink mb-6 flex items-center gap-3">
-              <HelpCircle className="w-6 h-6 text-indigo-500" />
-              Student Doubts
-            </h2>
-            <div className="flex-1 bg-white border border-border rounded-3xl flex items-center justify-center">
-              <div className="text-center">
-                <HelpCircle className="w-16 h-16 text-border mx-auto mb-4" />
-                <h3 className="font-bold text-ink text-lg">No active doubts</h3>
-                <p className="text-ink3">Student doubts will appear here.</p>
-              </div>
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="font-black text-2xl text-ink flex items-center gap-3">
+                <HelpCircle className="w-6 h-6 text-indigo-500" />
+                Student Doubts ({doubts.length})
+              </h2>
             </div>
+            
+            {doubts.length === 0 ? (
+              <div className="flex-1 bg-white border border-border rounded-3xl flex items-center justify-center">
+                <div className="text-center">
+                  <HelpCircle className="w-16 h-16 text-border mx-auto mb-4" />
+                  <h3 className="font-bold text-ink text-lg">No active doubts</h3>
+                  <p className="text-ink3">Student doubts raised in this session will appear here in real time.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto space-y-3 pr-2">
+                {doubts.map(d => (
+                  <div key={d.id} className={`p-4 rounded-2xl border transition-all flex items-start justify-between gap-4 ${d.status === 'solved' ? 'bg-emerald-50/40 border-emerald-200' : 'bg-white border-border shadow-xs'}`}>
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-ink">{d.userName || 'Student'}</span>
+                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${d.status === 'solved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                          {d.status === 'solved' ? 'Solved ✓' : 'Pending'}
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium text-ink break-words">{d.text}</p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleMarkSolved(d.id, d.status)}
+                        className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${d.status === 'solved' ? 'bg-emerald-600 text-white' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'}`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{d.status === 'solved' ? 'Solved' : 'Mark Solved'}</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteDoubt(d.id)}
+                        className="p-1.5 text-ink3 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
+                        title="Delete Doubt"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

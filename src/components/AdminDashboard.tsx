@@ -482,16 +482,31 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
       return;
     }
     try {
-      await updateDoc(doc(db, 'liveClasses', editingClass.id), {
-        topic: editClassTopic.trim(),
-        time: editClassTime.trim(),
-        subject: editClassSubject,
-        duration: editClassDuration || '60m'
-      });
-      showToast("✏️ Scheduled lecture updated successfully!");
+      if (editingClass.id) {
+        await updateDoc(doc(db, 'liveClasses', editingClass.id), {
+          topic: editClassTopic.trim(),
+          time: editClassTime.trim(),
+          subject: editClassSubject,
+          duration: editClassDuration || '60m'
+        });
+        showToast("✏️ Scheduled lecture updated successfully!");
+      } else {
+        const classId = `class_${Date.now()}`;
+        await setDoc(doc(db, 'liveClasses', classId), {
+          id: classId,
+          topic: editClassTopic.trim(),
+          time: editClassTime.trim(),
+          subject: editClassSubject,
+          duration: editClassDuration || '60m',
+          teacherId: user?.uid || 'educator_usr',
+          isStreaming: false,
+          resources: []
+        });
+        showToast("🎉 Scheduled new live lecture!");
+      }
       setEditingClass(null);
     } catch (err: any) {
-      showToast("❌ Failed to update lecture: " + (err.message || err));
+      showToast("❌ Failed to save lecture: " + (err.message || err));
     }
   };
 

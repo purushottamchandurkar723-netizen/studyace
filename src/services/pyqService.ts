@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { db, auth, collection, addDoc, getDocs, deleteDoc, doc, query, where } from '../lib/firebase';
+import { db, auth, collection, addDoc, getDocs, deleteDoc, doc, query, where, setDoc, updateDoc } from '../lib/firebase';
 import { loadItem, saveItem } from '../lib/utils';
 
 export interface RealPYQ {
@@ -235,7 +235,7 @@ export const addRealPYQ = async (
   // 2. Sync to Firestore if authenticated
   if (auth.currentUser) {
     try {
-      await addDoc(collection(db, 'users', auth.currentUser.uid, 'custom_pyqs'), {
+      await setDoc(doc(db, 'users', auth.currentUser.uid, 'custom_pyqs', newId), {
         ...pyqData,
         id: newId,
         addedByUser: true
@@ -248,8 +248,36 @@ export const addRealPYQ = async (
   return newPyq;
 };
 
+// Update a custom PYQ
+export const updateRealPYQ = async (id: string, updates: Partial<RealPYQ>): Promise<boolean> => {
+  // 1. Update local cache
+  const localList = getCustomPYQs();
+  const updated = localList.map(p => p.id === id ? { ...p, ...updates } : p);
+  saveCustomPYQs(updated);
+
+  // 2. Update Firestore if authenticated
+  if (auth.currentUser) {
+    try {
+      await updateDoc(doc(db, 'users', auth.currentUser.uid, 'custom_pyqs', id), updates);
+    } catch (e) {
+      console.warn("Direct update failed, checking query fallback...", e);
+      try {
+        const qRef = query(collection(db, 'users', auth.currentUser.uid, 'custom_pyqs'), where('id', '==', id));
+        const snap = await getDocs(qRef);
+        for (const d of snap.docs) {
+          await updateDoc(d.ref, updates);
+        }
+      } catch (err) {
+        console.error("Firestore update error for custom PYQ", err);
+      }
+    }
+  }
+
+  return true;
+};
+
 // Delete a custom PYQ (only allowed for user-added ones)
-export const deleteRealPYQ = async (id: string, subjectKey: string, chapterName: string): Promise<boolean> => {
+export const deleteRealPYQ = async (id: string, subjectKey?: string, chapterName?: string): Promise<boolean> => {
   // 1. Delete from local cache
   const localList = getCustomPYQs();
   const filtered = localList.filter(p => p.id !== id);
@@ -258,18 +286,21 @@ export const deleteRealPYQ = async (id: string, subjectKey: string, chapterName:
   // 2. Delete from Firestore if authenticated
   if (auth.currentUser) {
     try {
-      const qRef = query(
-        collection(db, 'users', auth.currentUser.uid, 'custom_pyqs'),
-        where('subjectKey', '==', subjectKey),
-        where('chapterName', '==', chapterName),
-        where('id', '==', id)
-      );
-      const snapshot = await getDocs(qRef);
-      for (const docSnapshot of snapshot.docs) {
-        await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'custom_pyqs', docSnapshot.id));
-      }
+      await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'custom_pyqs', id));
     } catch (e) {
-      console.error("Firestore delete error for custom PYQ", e);
+      console.warn("Direct delete failed, trying query fallback...", e);
+      try {
+        const qRef = query(
+          collection(db, 'users', auth.currentUser.uid, 'custom_pyqs'),
+          where('id', '==', id)
+        );
+        const snapshot = await getDocs(qRef);
+        for (const docSnapshot of snapshot.docs) {
+          await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'custom_pyqs', docSnapshot.id));
+        }
+      } catch (err) {
+        console.error("Firestore delete error for custom PYQ", err);
+      }
     }
   }
 

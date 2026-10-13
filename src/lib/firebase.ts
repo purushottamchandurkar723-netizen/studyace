@@ -1,11 +1,27 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { 
+  getAuth, 
+  setPersistence, 
+  browserLocalPersistence, 
+  browserSessionPersistence, 
+  indexedDBLocalPersistence 
+} from 'firebase/auth';
 import { getFirestore, doc as fsDoc, collection as fsCollection, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Enable browser local persistence defensively to guarantee session retention across refreshes & redirects
+try {
+  setPersistence(auth, browserLocalPersistence).catch((err) => {
+    console.warn('[Firebase Auth] browserLocalPersistence notice, trying fallback:', err?.message || err);
+    setPersistence(auth, indexedDBLocalPersistence).catch(() => {});
+  });
+} catch (err) {
+  console.warn('[Firebase Auth] Persistence initialization warning:', err);
+}
 
 // Export all Firestore helpers to guarantee they are bound to the exact same module registry
 export {

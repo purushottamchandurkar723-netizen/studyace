@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { X, Plus, Calendar, Clock, BookOpen, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Plus, Calendar, Clock, BookOpen, AlertCircle, Edit3 } from 'lucide-react';
 import { PlannerTask, TaskType } from './StudyPlanner';
 import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { useAuth } from '../context/AuthContext';
@@ -14,7 +14,9 @@ interface AddCustomTaskModalProps {
   onClose: () => void;
   dayIndex: number;
   dayName: string;
+  initialTask?: PlannerTask | null;
   onAddTask: (task: PlannerTask) => void;
+  onUpdateTask?: (task: PlannerTask) => void;
 }
 
 export default function AddCustomTaskModal({
@@ -22,7 +24,9 @@ export default function AddCustomTaskModal({
   onClose,
   dayIndex,
   dayName,
-  onAddTask
+  initialTask,
+  onAddTask,
+  onUpdateTask
 }: AddCustomTaskModalProps) {
   const { selectedClass } = useAuth();
   const currentSubs = CLASS_SUBJECTS[selectedClass] || SUBJECTS;
@@ -33,7 +37,26 @@ export default function AddCustomTaskModal({
   const [taskType, setTaskType] = useState<TaskType>('practice');
   const [priority, setPriority] = useState<'high' | 'medium' | 'low'>('medium');
 
+  useEffect(() => {
+    if (initialTask) {
+      setSubjectKey(initialTask.subjectKey || Object.keys(currentSubs)[0] || 'maths');
+      setTopic(initialTask.topic || '');
+      const mins = parseInt(initialTask.duration || '30') || 30;
+      setDurationMinutes(mins);
+      setTaskType(initialTask.type || 'practice');
+      setPriority(initialTask.priority || 'medium');
+    } else {
+      setSubjectKey(Object.keys(currentSubs)[0] || 'maths');
+      setTopic('');
+      setDurationMinutes(30);
+      setTaskType('practice');
+      setPriority('medium');
+    }
+  }, [initialTask, isOpen]);
+
   if (!isOpen) return null;
+
+  const isEditing = !!initialTask;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,21 +64,33 @@ export default function AddCustomTaskModal({
 
     const sub = currentSubs[subjectKey];
 
-    const newTask: PlannerTask = {
-      id: `custom_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      type: taskType,
-      subject: sub?.label || 'Homework',
-      subjectKey,
-      topic: topic.trim(),
-      duration: `${durationMinutes}m`,
-      time: '06:00 PM',
-      priority,
-      status: 'pending',
-      actionLabel: 'Launch Task',
-      performanceContext: 'Custom homework task added by you'
-    };
-
-    onAddTask(newTask);
+    if (isEditing && initialTask && onUpdateTask) {
+      const updatedTask: PlannerTask = {
+        ...initialTask,
+        type: taskType,
+        subject: sub?.label || initialTask.subject,
+        subjectKey,
+        topic: topic.trim(),
+        duration: `${durationMinutes}m`,
+        priority
+      };
+      onUpdateTask(updatedTask);
+    } else {
+      const newTask: PlannerTask = {
+        id: `custom_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        type: taskType,
+        subject: sub?.label || 'Homework',
+        subjectKey,
+        topic: topic.trim(),
+        duration: `${durationMinutes}m`,
+        time: '06:00 PM',
+        priority,
+        status: 'pending',
+        actionLabel: 'Launch Task',
+        performanceContext: 'Custom homework task added by you'
+      };
+      onAddTask(newTask);
+    }
     onClose();
   };
 
@@ -71,10 +106,10 @@ export default function AddCustomTaskModal({
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-orange-lt text-orange flex items-center justify-center">
-              <Plus className="w-4 h-4" />
+              {isEditing ? <Edit3 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             </div>
             <div>
-              <h3 className="font-bold text-sm text-ink">Add Custom Task</h3>
+              <h3 className="font-bold text-sm text-ink">{isEditing ? 'Edit Study Task' : 'Add Custom Task'}</h3>
               <p className="text-[11px] text-ink3">Scheduled for {dayName}</p>
             </div>
           </div>
@@ -156,7 +191,7 @@ export default function AddCustomTaskModal({
             type="submit"
             className="w-full py-3 bg-orange hover:bg-orange-dark text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-orange/20 cursor-pointer transition-all active:scale-95"
           >
-            Add Task to Day Plan
+            {isEditing ? 'Save Changes' : 'Add Task to Day Plan'}
           </button>
         </form>
       </div>

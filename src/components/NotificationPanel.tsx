@@ -18,7 +18,8 @@ import {
   AlertCircle, 
   Zap, 
   ShieldCheck,
-  Plus
+  Plus,
+  Edit3
 } from 'lucide-react';
 import { AppNotification } from '../types';
 import { 
@@ -26,6 +27,7 @@ import {
   markAllNotificationsAsRead, 
   sendNotification, 
   deleteNotification,
+  updateNotification,
   requestBrowserNotificationPermission 
 } from '../services/notificationService';
 import { useAuth } from '../context/AuthContext';
@@ -62,8 +64,30 @@ export default function NotificationPanel({
   const [newActionUrl, setNewActionUrl] = useState('');
   const [newActionLabel, setNewActionLabel] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [editingNotificationId, setEditingNotificationId] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleStartEdit = (item: AppNotification, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingNotificationId(item.id);
+    setNewTitle(item.title);
+    setNewMessage(item.message);
+    setNewType(item.type);
+    setNewAudience(item.targetAudience);
+    setNewActionUrl(item.actionUrl || '');
+    setNewActionLabel(item.actionLabel || '');
+    setActiveTab('send');
+  };
+
+  const handleCancelEdit = () => {
+    setEditingNotificationId(null);
+    setNewTitle('');
+    setNewMessage('');
+    setNewActionUrl('');
+    setNewActionLabel('');
+    setActiveTab('feed');
+  };
 
   const handleMarkAllRead = () => {
     markAllNotificationsAsRead(notifications, user?.uid);
@@ -83,6 +107,9 @@ export default function NotificationPanel({
     try {
       await deleteNotification(id);
       showToast('Notification deleted');
+      if (editingNotificationId === id) {
+        handleCancelEdit();
+      }
     } catch (err: any) {
       showToast('❌ ' + err.message);
     }
@@ -97,18 +124,31 @@ export default function NotificationPanel({
 
     setIsSending(true);
     try {
-      await sendNotification({
-        title: newTitle.trim(),
-        message: newMessage.trim(),
-        type: newType,
-        targetAudience: newAudience,
-        actionUrl: newActionUrl.trim() || undefined,
-        actionLabel: newActionLabel.trim() || (newActionUrl ? 'View' : undefined),
-        senderName: profile?.name || user?.displayName || 'Academic Admin',
-        senderRole: profile?.role === 'teacher' ? 'teacher' : 'owner'
-      });
+      if (editingNotificationId) {
+        await updateNotification(editingNotificationId, {
+          title: newTitle.trim(),
+          message: newMessage.trim(),
+          type: newType,
+          targetAudience: newAudience,
+          actionUrl: newActionUrl.trim() || undefined,
+          actionLabel: newActionLabel.trim() || (newActionUrl ? 'View' : undefined)
+        });
+        showToast('✏️ Broadcast updated successfully!');
+      } else {
+        await sendNotification({
+          title: newTitle.trim(),
+          message: newMessage.trim(),
+          type: newType,
+          targetAudience: newAudience,
+          actionUrl: newActionUrl.trim() || undefined,
+          actionLabel: newActionLabel.trim() || (newActionUrl ? 'View' : undefined),
+          senderName: profile?.name || user?.displayName || 'Academic Admin',
+          senderRole: profile?.role === 'teacher' ? 'teacher' : 'owner'
+        });
+        showToast('📢 Notification broadcasted successfully to all students!');
+      }
 
-      showToast('📢 Notification broadcasted successfully to all students!');
+      setEditingNotificationId(null);
       setNewTitle('');
       setNewMessage('');
       setNewActionUrl('');
@@ -285,15 +325,24 @@ export default function NotificationPanel({
                       )}
                     </div>
 
-                    {/* Staff delete action */}
+                    {/* Staff actions: Edit & Delete */}
                     {isStaff && (
-                      <button
-                        onClick={(e) => handleDelete(item.id, e)}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg text-ink3 hover:text-red-500 hover:bg-surface absolute top-2 right-2 cursor-pointer"
-                        title="Delete Broadcast"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 absolute top-2 right-2">
+                        <button
+                          onClick={(e) => handleStartEdit(item, e)}
+                          className="p-1.5 rounded-lg text-ink3 hover:text-orange hover:bg-surface cursor-pointer"
+                          title="Edit Broadcast"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={(e) => handleDelete(item.id, e)}
+                          className="p-1.5 rounded-lg text-ink3 hover:text-red-500 hover:bg-surface cursor-pointer"
+                          title="Delete Broadcast"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

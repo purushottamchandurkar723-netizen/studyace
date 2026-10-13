@@ -95,7 +95,6 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
   }, [mistakes]);
 
   const removeMistake = async (id: string | number) => {
-    if (!confirm('Are you sure you want to delete this mistake reference?')) return;
     setMistakes(prev => prev.filter(m => m.id !== id));
     if (user) {
       try {
@@ -104,7 +103,7 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
         handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/mistakes/${id}`);
       }
     }
-    showToast('Mistake removed from your book.');
+    showToast('🗑️ Mistake removed from your book.');
     if (activeReviewId === id) setActiveReviewId(null);
   };
 
@@ -235,8 +234,6 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
   };
 
   const clearAll = async () => {
-    if (!confirm('Clear all mistakes? This is irreversible.')) return;
-    
     setMistakes([]);
     if (user) {
       try {
@@ -251,6 +248,7 @@ export default function MistakeBook({ navigateTo, showToast }: MistakeBookProps)
         console.error('Failed to clear mistakes in cloud:', err);
       }
     }
+    showToast('🗑️ All mistakes cleared.');
   };
 
   // Stats Calculations

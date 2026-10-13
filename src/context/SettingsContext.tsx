@@ -58,20 +58,36 @@ interface SettingsContextType {
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const [settings, setSettings] = useState<AppSettings>(defaultSettings);
-  const [loading, setLoading] = useState(true);
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    try {
+      const raw = localStorage.getItem('vidypath_app_settings');
+      if (raw) return { ...defaultSettings, ...JSON.parse(raw) };
+    } catch (e) {}
+    return defaultSettings;
+  });
+  const [loading, setLoading] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem('vidypath_app_settings');
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const docRef = doc(db, 'app_settings', 'global');
     const unsubscribe = onSnapshot(docRef, (docSnap) => {
       if (docSnap.exists()) {
-        setSettings({ ...defaultSettings, ...(docSnap.data() as AppSettings) });
+        const merged = { ...defaultSettings, ...(docSnap.data() as AppSettings) };
+        setSettings(merged);
+        try {
+          localStorage.setItem('vidypath_app_settings', JSON.stringify(merged));
+        } catch (e) {}
       } else {
         setSettings(defaultSettings);
       }
       setLoading(false);
     }, (error) => {
-      console.error("Settings fetch error:", error);
+      console.warn("Settings fetch notice:", error);
       setLoading(false);
     });
 

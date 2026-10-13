@@ -86,3 +86,7 @@ body {
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
+
+div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) {
+  height: 100px;
+}

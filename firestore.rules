@@ -27,7 +27,7 @@ service cloud.firestore {
       return isVerified() && (isOwnerEmail() || (userExists() && getRole() == 'owner'));
     }
     function isTeacherRole() {
-      return isVerified() && userExists() && getRole() == 'teacher';
+      return isVerified() && (isOwnerEmail() || (userExists() && (getRole() == 'teacher' || getRole() == 'owner')));
     }
     function isTesterRole() {
       return isVerified() && userExists() && getRole() == 'tester';
@@ -36,14 +36,12 @@ service cloud.firestore {
     function isOwnerEmail() {
       return isVerified() && 
              'email' in request.auth.token && 
-             'email_verified' in request.auth.token &&
-             request.auth.token.email_verified == true &&
-             (request.auth.token.email == 'purushottamchandurkar723@gmail.com' || 
-              request.auth.token.email == 'prasadchandurkar5@gmail.com' || 
-              request.auth.token.email == 'dustf154@gmail.com' ||
-              request.auth.token.email == 'Purushottamchandurkar723@gmail.com' ||
-              request.auth.token.email == 'Prasadchandurkar5@gmail.com' ||
-              request.auth.token.email == 'Dustf154@gmail.com');
+             request.auth.token.email is string &&
+             (
+               request.auth.token.email.lower() == 'purushottamchandurkar723@gmail.com' || 
+               request.auth.token.email.lower() == 'prasadchandurkar5@gmail.com' || 
+               request.auth.token.email.lower() == 'dustf154@gmail.com'
+             );
     }
 
     function getUserDoc() {
@@ -59,7 +57,8 @@ service cloud.firestore {
               userExists() &&
               'plan' in getUserDoc() &&
               (
-                (tier == 'pro' && (getUserDoc().plan == 'pro' || getUserDoc().plan == 'infinity')) ||
+                (tier == 'pro' && (getUserDoc().plan == 'pro' || getUserDoc().plan == 'premium' || getUserDoc().plan == 'infinity')) ||
+                (tier == 'premium' && (getUserDoc().plan == 'premium' || getUserDoc().plan == 'infinity')) ||
                 (tier == 'infinity' && getUserDoc().plan == 'infinity')
               ));
     }
@@ -69,12 +68,13 @@ service cloud.firestore {
       return (!('level' in data) || (data['level'] is string && data['level'] in ['weak', 'average', 'strong'])) &&
              (!('time' in data) || (isNum(data['time']) && data['time'] >= 0 && data['time'] <= 1440)) &&
              (!('secondLanguage' in data) || data['secondLanguage'] is string) &&
+             (!('email' in data) || (data['email'] is string && data['email'].size() <= 200)) &&
              (!('name' in data) || (data['name'] is string && data['name'].size() <= 120)) &&
              (!('class' in data) || (data['class'] is string && data['class'].size() <= 60)) &&
              (!('school' in data) || (data['school'] is string && data['school'].size() <= 200)) &&
              (!('photoURL' in data) || (data['photoURL'] is string && data['photoURL'].size() <= 1000)) &&
              (!('role' in data) || (data['role'] is string && data['role'] in ['student', 'teacher', 'owner', 'tester'])) &&
-             (!('plan' in data) || (data['plan'] is string && data['plan'] in ['free', 'pro', 'infinity'])) &&
+             (!('plan' in data) || (data['plan'] is string && data['plan'] in ['free', 'pro', 'premium', 'infinity'])) &&
              (!('lastPaymentId' in data) || (data['lastPaymentId'] is string && data['lastPaymentId'].size() <= 128)) &&
              (!('billingCycle' in data) || (data['billingCycle'] is string && data['billingCycle'] in ['monthly', 'quarterly', 'annual'])) &&
              (!('planExpiresAt' in data) || data['planExpiresAt'] is string) &&
@@ -195,18 +195,20 @@ service cloud.firestore {
       return 'topic' in data && data['topic'] is string && data['topic'].size() <= 200 &&
              'subject' in data && data['subject'] is string &&
              'time' in data && data['time'] is string &&
-             'isStreaming' in data && data['isStreaming'] is bool &&
-             'teacherId' in data && data['teacherId'] == request.auth.uid &&
+             (!('isStreaming' in data) || data['isStreaming'] is bool) &&
+             (!('isPaused' in data) || data['isPaused'] is bool) &&
+             (!('streamHeartbeat' in data) || isNum(data['streamHeartbeat'])) &&
+             (!('teacherId' in data) || data['teacherId'] == request.auth.uid || isOwnerRole() || isOwnerEmail() || isTeacherRole()) &&
              (!('activePoll' in data) || data['activePoll'] == null || (data['activePoll'] is map && 'question' in data['activePoll'] && 'options' in data['activePoll'] && data['activePoll']['options'] is list)) &&
              (!('isWhiteboardActive' in data) || data['isWhiteboardActive'] is bool) &&
-             (!('whiteboardClearedAt' in data) || data['whiteboardClearedAt'] == request.time || data['whiteboardClearedAt'] is timestamp);
+             (!('whiteboardClearedAt' in data) || data['whiteboardClearedAt'] == request.time || data['whiteboardClearedAt'] is timestamp || data['whiteboardClearedAt'] is string);
     }
     function isValidLecture(data) {
       return 'title' in data && data['title'] is string && data['title'].size() <= 200 &&
              'description' in data && data['description'] is string &&
              'subject' in data && data['subject'] is string &&
              'chapter' in data && data['chapter'] is string &&
-             'authorId' in data && data['authorId'] == request.auth.uid;
+             (!('authorId' in data) || data['authorId'] == request.auth.uid || isOwnerRole() || isOwnerEmail() || isTeacherRole());
     }
 
     function isValidCustomTest(data) {
@@ -214,7 +216,7 @@ service cloud.firestore {
              'subject' in data && data['subject'] is string &&
              'chapterName' in data && data['chapterName'] is string &&
              'questions' in data && data['questions'] is list &&
-             'authorId' in data && data['authorId'] == request.auth.uid;
+             (!('authorId' in data) || data['authorId'] == request.auth.uid || isOwnerRole() || isOwnerEmail() || isTeacherRole());
     }
 
     function isValidResourceFolder(data) {
@@ -227,7 +229,7 @@ service cloud.firestore {
     function isValidResourceItem(data) {
       return 'title' in data && data['title'] is string && data['title'].size() <= 200 &&
              'subject' in data && data['subject'] is string && data['subject'].size() <= 100 &&
-             'accessTier' in data && data['accessTier'] in ['free', 'pro', 'infinity'] &&
+             'accessTier' in data && data['accessTier'] in ['free', 'pro', 'premium', 'infinity'] &&
              (!('description' in data) || (data['description'] is string && data['description'].size() <= 4000)) &&
              (!('url' in data) || (data['url'] is string && data['url'].size() <= 1048576)) &&
              (!('fileData' in data) || (data['fileData'] is string && data['fileData'].size() <= 1048576));
@@ -278,8 +280,8 @@ service cloud.firestore {
       allow create: if (isOwner(userId) || isOwnerRole()) && isValidId(userId) && isValidUser(incoming()) &&
                     (request.resource.data.role == 'student' || request.resource.data.role == 'tester' || request.resource.data.role == 'teacher' || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
                     (!('plan' in request.resource.data) || request.resource.data.plan == 'free' || isOwnerRole() || isOwnerEmail()) &&
-                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string) &&
-                    (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || request.resource.data.updatedAt is string);
+                    (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string || request.resource.data.createdAt is timestamp) &&
+                    (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || request.resource.data.updatedAt is string || request.resource.data.updatedAt is timestamp);
       allow update: if (isOwner(userId) && isValidUser(incoming()) && 
                     (request.resource.data.role == resource.data.role || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
                     (
@@ -423,6 +425,11 @@ service cloud.firestore {
           isTeacherRole() ||
           isOwnerEmail()
         );
+      }
+      match /healthReports/{reportId} {
+        allow get, list: if true;
+        allow create: if isVerified() && isValidId(reportId);
+        allow delete: if (isOwnerRole() || isTeacherRole() || isOwnerEmail());
       }
     }
 

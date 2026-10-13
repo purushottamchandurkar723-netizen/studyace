@@ -10,6 +10,7 @@ import {
   setDoc, 
   getDocs, 
   deleteDoc, 
+  updateDoc,
   query, 
   orderBy, 
   limit, 
@@ -154,6 +155,19 @@ export async function sendNotification(notification: Omit<AppNotification, 'id' 
   }
 
   return newRecord;
+}
+
+/**
+ * Admin: Update an existing broadcast notification
+ */
+export async function updateNotification(id: string, updates: Partial<Omit<AppNotification, 'id' | 'createdAt'>>): Promise<void> {
+  try {
+    const notifRef = doc(db, NOTIFICATIONS_COLLECTION, id);
+    await updateDoc(notifRef, updates);
+  } catch (err: any) {
+    console.error('Failed to update notification:', err);
+    throw new Error(err.message || 'Failed to update notification');
+  }
 }
 
 /**

@@ -26,13 +26,15 @@ import {
   X,
   ShieldCheck,
   Tag,
-  Paperclip
+  Paperclip,
+  Trash2
 } from 'lucide-react';
 import { downloadFile } from '../utils/fileStorage';
 import { ResourceFolder, ResourceItem, ResourceTier, ResourceType } from '../types';
 import { 
   subscribeResourceFolders, 
-  subscribeResourceItems 
+  subscribeResourceItems,
+  deleteResourceItem
 } from '../services/resourceService';
 import { useAuth, getUserTier, canAccessResource } from '../context/AuthContext';
 import { cn } from '../lib/utils';
@@ -55,6 +57,7 @@ export default function ChapterResourcesTab({
 }: ChapterResourcesTabProps) {
   const { profile } = useAuth();
   const userTier = getUserTier(profile);
+  const isStaff = profile?.role === 'owner' || profile?.role === 'teacher';
 
   const [folders, setFolders] = useState<ResourceFolder[]>([]);
   const [resources, setResources] = useState<ResourceItem[]>([]);
@@ -474,6 +477,23 @@ export default function ChapterResourcesTab({
                           >
                             <Eye className="w-3 h-3" /> View Material
                           </button>
+                          {isStaff && (
+                            <button
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                try {
+                                  await deleteResourceItem(item.id);
+                                  showToast(`🗑️ Resource "${item.title}" deleted.`);
+                                } catch (err: any) {
+                                  showToast(`❌ Failed to delete: ${err.message}`);
+                                }
+                              }}
+                              className="p-1.5 rounded-xl border border-red-200 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                              title="Delete Resource"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </>
                     ) : (

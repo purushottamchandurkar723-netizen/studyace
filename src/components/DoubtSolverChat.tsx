@@ -178,7 +178,8 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
   };
 
   const clearChat = async () => {
-    if (!confirm('Are you sure you want to clear the entire chat history?')) return;
+    setChat([]);
+    saveItem('vidypath_chat_v1', []);
 
     if (auth.currentUser) {
       try {
@@ -187,14 +188,12 @@ export default function DoubtSolverChat({ showToast, height = "520px", className
         const batch = writeBatch(db);
         snapshot.docs.forEach(d => batch.delete(d.ref));
         await batch.commit();
-        showToast('Cloud chat history cleared.');
+        showToast('🗑️ Chat history cleared.');
       } catch (e) {
-        showToast('Failed to clear cloud history.');
+        showToast('Chat cleared locally.');
       }
     } else {
-      setChat([]);
-      saveItem('vidypath_chat_v1', []);
-      showToast('Local chat history cleared.');
+      showToast('🗑️ Local chat history cleared.');
     }
   };
 

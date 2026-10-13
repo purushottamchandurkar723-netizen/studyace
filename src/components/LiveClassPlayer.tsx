@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Video, MessageSquare, Send, Maximize, Minimize, HelpCircle, FileText, BarChart2 } from 'lucide-react';
+import { X, Video, MessageSquare, Send, Maximize, Minimize, HelpCircle, FileText, BarChart2, AlertTriangle, Pause, CheckCircle2 } from 'lucide-react';
 import { addDoc, collection, serverTimestamp } from '../lib/firebase';
 import { doc, onSnapshot, setDoc, getDoc } from '../lib/firebase';
 import { db } from '../lib/firebase';
@@ -34,6 +34,12 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
   const [presentation, setPresentation] = useState<{slides: any[], currentSlideIndex: number} | null>(null);
   const [displayMode, setDisplayMode] = useState<'camera' | 'presentation'>('presentation');
   const [isWhiteboardActive, setIsWhiteboardActive] = useState(false);
+  
+  // Stream Pause & Diagnostic Report state
+  const [isPaused, setIsPaused] = useState(false);
+  const [pausedReason, setPausedReason] = useState<string | null>(null);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportSentToast, setReportSentToast] = useState<string | null>(null);
   
   // Auto-hide controls
   const [showControls, setShowControls] = useState(true);
@@ -81,6 +87,8 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
         setDisplayMode(data.displayMode || 'presentation');
         setIsWhiteboardActive(data.isWhiteboardActive || false);
         setResources(data.resources || []);
+        setIsPaused(data.isPaused || false);
+        setPausedReason(data.pausedReason || null);
       }
     });
     return () => unsub();
@@ -133,6 +141,26 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
       console.error("Failed to vote", e);
       setMyVote(null);
       setHasVoted(false);
+    }
+  };
+
+  const handleReportIssue = async (type: 'lag' | 'black_screen' | 'audio') => {
+    try {
+      await addDoc(collection(db, 'liveClasses', cls.id, 'healthReports'), {
+        type,
+        userId: user?.uid || 'student',
+        userName: profile?.name || 'Student',
+        reportedAt: serverTimestamp()
+      });
+      setShowReportModal(false);
+      setReportSentToast(
+        type === 'lag' ? '⚡ Lag report submitted. Teacher alerted.' :
+        type === 'black_screen' ? '⬛ Black screen report submitted. Teacher alerted.' :
+        '🔇 Audio report submitted. Teacher alerted.'
+      );
+      setTimeout(() => setReportSentToast(null), 4000);
+    } catch (err) {
+      console.error("Failed to submit stream report", err);
     }
   };
 
@@ -222,6 +250,23 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
           />
         )}
       </div>
+
+      {/* Stream Paused Intermission Overlay for Students */}
+      {isPaused && (
+        <div className="absolute inset-0 z-35 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-fadeIn pointer-events-auto">
+          <div className="w-16 h-16 rounded-3xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center mb-4 animate-pulse">
+            <Pause className="w-8 h-8 fill-current" />
+          </div>
+          <h3 className="text-xl sm:text-2xl font-bold text-white mb-2">Lecture Temporarily Paused</h3>
+          <p className="text-sm text-white/70 max-w-md leading-relaxed">
+            {pausedReason || 'Your teacher has paused the broadcast for a short intermission. Please stay tuned; the lecture will resume shortly!'}
+          </p>
+          <div className="mt-6 flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 text-white/80 text-xs font-bold uppercase tracking-wider">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+            <span>Waiting for Teacher to Resume</span>
+          </div>
+        </div>
+      )}
 
       {/* Whiteboard Overlay */}
       {isWhiteboardActive && (
@@ -357,12 +402,21 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
                 <FileText className="w-5 h-5" />
                 <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Resources</span>
               </button>
+
+              <button 
+                onClick={() => setShowReportModal(true)} 
+                className="flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 rounded-xl text-amber-300 hover:bg-white/20 transition-colors cursor-pointer"
+                title="Report Lag or Black Screen to Teacher"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-400" />
+                <span className="hidden sm:block text-xs font-bold uppercase tracking-widest">Report Issue</span>
+              </button>
               
               <div className="w-px h-6 bg-white/20 mx-1 sm:mx-2"></div>
 
               <button 
                 onClick={toggleFullscreen} 
-                className="p-2 sm:px-4 sm:py-2 rounded-xl transition-colors text-white/80 hover:bg-white/20"
+                className="p-2 sm:px-4 sm:py-2 rounded-xl transition-colors text-white/80 hover:bg-white/20 cursor-pointer"
                 title="Toggle Fullscreen"
               >
                 {isFullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
@@ -370,7 +424,7 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
 
               <button 
                 onClick={onClose} 
-                className="p-2 sm:px-4 sm:py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white transition-colors"
+                className="p-2 sm:px-4 sm:py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white transition-colors cursor-pointer"
                 title="Leave Class"
               >
                 <X className="w-5 h-5" />
@@ -394,6 +448,76 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Student Feedback Toast */}
+      {reportSentToast && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 bg-surface/95 border border-border text-ink px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold backdrop-blur-md animate-fadeIn">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span>{reportSentToast}</span>
+        </div>
+      )}
+
+      {/* Student Report Stream Issue Modal */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            className="bg-surface border border-border w-full max-w-sm rounded-[28px] p-6 shadow-2xl text-left space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm text-ink">Experiencing Stream Issues?</h4>
+                  <p className="text-[11px] text-ink3 font-medium">Let your teacher know in real-time</p>
+                </div>
+              </div>
+              <button onClick={() => setShowReportModal(false)} className="p-1.5 text-ink3 hover:text-ink rounded-lg cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                onClick={() => handleReportIssue('lag')}
+                className="w-full p-3 rounded-2xl border border-border hover:border-amber-400 hover:bg-amber-50/40 text-left flex items-center gap-3 transition-all cursor-pointer group"
+              >
+                <span className="text-xl">⚡</span>
+                <div>
+                  <div className="text-xs font-bold text-ink group-hover:text-amber-800">Video Lag / Stuttering</div>
+                  <div className="text-[10px] text-ink3">Stream is freezing, buffering, or frame rate dropped</div>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleReportIssue('black_screen')}
+                className="w-full p-3 rounded-2xl border border-border hover:border-red-400 hover:bg-red-50/40 text-left flex items-center gap-3 transition-all cursor-pointer group"
+              >
+                <span className="text-xl">⬛</span>
+                <div>
+                  <div className="text-xs font-bold text-ink group-hover:text-red-800">Black Screen / Blank Video</div>
+                  <div className="text-[10px] text-ink3">Video feed is entirely black, but audio may work</div>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleReportIssue('audio')}
+                className="w-full p-3 rounded-2xl border border-border hover:border-indigo-400 hover:bg-indigo-50/40 text-left flex items-center gap-3 transition-all cursor-pointer group"
+              >
+                <span className="text-xl">🔇</span>
+                <div>
+                  <div className="text-xs font-bold text-ink group-hover:text-indigo-800">Audio Cutout / Silent</div>
+                  <div className="text-[10px] text-ink3">Cannot hear teacher's microphone</div>
+                </div>
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 }
