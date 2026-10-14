@@ -164,7 +164,7 @@ interface AuthContextType {
   loading: boolean;
   isAuthModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  signIn: (useRedirect?: boolean) => Promise<void>;
+  signIn: (useRedirect?: boolean) => Promise<boolean>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
     email: string, 
@@ -563,14 +563,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signIn = async (useRedirect: boolean = false) => {
+  const signIn = async (useRedirect: boolean = false): Promise<boolean> => {
     const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
+    provider.addScope('profile');
+    provider.addScope('email');
+    // Prompt both account selection and consent so that Google's permissions screen with "Cancel" and "Continue" buttons is displayed
+    provider.setCustomParameters({ prompt: 'select_account consent' });
     
     if (useRedirect) {
       try {
         await signInWithRedirect(auth, provider);
-        return;
+        return false;
       } catch (err: any) {
         console.error('[Google Auth] Redirect initiation failed:', err?.code || err?.message);
         throw err;
@@ -590,10 +593,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(u);
       setProfile(userProfile);
       setAuthModalOpen(false);
+      return true;
     } catch (error: any) {
-      if (error?.code === 'auth/popup-closed-by-user') {
-        // User intentionally dismissed the popup; return cleanly without setting error
-        return;
+      if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
+        // User clicked Cancel or closed the popup; return false cleanly without navigating or throwing error
+        return false;
       }
       if (error?.code === 'auth/popup-blocked') {
         console.warn('[Google Auth] Popup blocked by browser.');

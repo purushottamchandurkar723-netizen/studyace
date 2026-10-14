@@ -100,13 +100,15 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     setError(null);
     setLoading(true);
     try {
-      await signIn(useRedirect);
-      // Only close modal and navigate to dashboard once all asynchronous steps succeed
-      onClose();
+      const success = await signIn(useRedirect);
+      // Only close modal and navigate to dashboard if authentication successfully completed
+      if (success) {
+        onClose();
+      }
     } catch (err: any) {
       console.error('[Google Sign-In] Authentication failed:', err?.code || err?.message);
-      if (err?.code === 'auth/popup-closed-by-user') {
-        // User voluntarily dismissed popup
+      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+        // User voluntarily dismissed popup / clicked Cancel
         return;
       }
       if (err?.code === 'auth/popup-blocked') {
