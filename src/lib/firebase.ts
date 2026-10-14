@@ -46,6 +46,7 @@ export { getAuth } from 'firebase/auth';
 export {
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   GoogleAuthProvider,
   signOut,
   signInWithEmailAndPassword,

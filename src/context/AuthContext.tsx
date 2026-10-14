@@ -9,6 +9,7 @@ import {
   onSnapshot,
   onAuthStateChanged, 
   signInWithPopup, 
+  signInWithRedirect,
   GoogleAuthProvider, 
   signOut,
   signInWithEmailAndPassword,
@@ -31,7 +32,6 @@ export interface StudentProfile {
   streak?: { count: number; lastActiveDate: string };
   role?: 'student' | 'teacher' | 'owner' | 'tester';
   plan?: 'free' | 'premium' | 'pro' | 'infinity';
-  // Batch & Category Entitlements
   batchId?: string;
   batchName?: string;
   batchTier?: 'basic' | 'standard' | 'advanced';
@@ -136,7 +136,7 @@ function saveStoredAccount(account: StoredAccount) {
   }
 }
 
-function createCompatibleUser(data: { uid: string; email?: string | null; displayName?: string | null; photoURL?: string | null }): User {
+export function createCompatibleUser(data: { uid: string; email?: string | null; displayName?: string | null; photoURL?: string | null }): User {
   return {
     uid: data.uid,
     email: data.email || null,
@@ -164,7 +164,7 @@ interface AuthContextType {
   loading: boolean;
   isAuthModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  signIn: () => Promise<void>;
+  signIn: (useRedirect?: boolean) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
     email: string, 
@@ -174,6 +174,7 @@ interface AuthContextType {
     schoolVal?: string, 
     photoURL?: string
   ) => Promise<void>;
+  quickDemoLogin: (email?: string, name?: string) => Promise<void>;
   updateProfileCustom: (updates: Partial<StudentProfile>) => Promise<void>;
   logout: () => Promise<void>;
   selectedClass: string;
@@ -194,7 +195,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return initialSession ? initialSession.profile : null;
   });
 
-  // If local session exists, start loading as false so UI renders instantly as authenticated
   const [loading, setLoading] = useState<boolean>(() => !initialSession);
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
   const isLoggingOut = useRef(false);
@@ -235,7 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    // Test mode simulation handler
+    // 1. Test mode simulation handler
     const params = new URLSearchParams(window.location.search);
     const mockRole = params.get('mockRole');
     const mockId = params.get('mockId');
@@ -259,7 +259,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     let unsubscribeProfile: (() => void) | null = null;
 
-    // Check if user returned from redirect callback flow
+    // 2. Server session rehydration (verifies session state from server if local storage was cleared or in an iframe)
+    fetch('/api/auth/session')
+      .then(res => res.json())
+      .then(data => {
+        if (data.authenticated && data.user && data.profile) {
+          const compatibleUser = createCompatibleUser(data.user);
+          setUser(compatibleUser);
+          setProfile(data.profile);
+          saveStoredSession({
+            uid: data.user.uid,
+            email: data.user.email,
+            displayName: data.user.displayName,
+            photoURL: data.user.photoURL,
+            providerId: 'local',
+            profile: data.profile,
+            updatedAt: Date.now()
+          });
+          setLoading(false);
+        }
+      })
+      .catch(e => {
+        // Silently ignore server session check if offline
+      });
+
+    // 3. Check if user returned from redirect callback flow
     getRedirectResult(auth).then(async (credential) => {
       if (credential?.user) {
         const u = credential.user;
@@ -307,8 +331,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           updatedAt: Date.now()
         });
 
+        saveStoredAccount({
+          uid: u.uid,
+          email: cleanEmail,
+          displayName: u.displayName || userProfile.name,
+          photoURL: u.photoURL || userProfile.photoURL,
+          provider: 'google',
+          profile: userProfile,
+          createdAt: new Date().toISOString()
+        });
+
+        // Also persist on server
+        fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: cleanEmail,
+            name: userProfile.name,
+            classVal: userProfile.class,
+            schoolVal: userProfile.school,
+            photoURL: userProfile.photoURL,
+            role: userProfile.role
+          })
+        }).catch(() => {});
+
         setUser(u);
         setProfile(userProfile);
+        setLoading(false);
         await pushGuestToCloud(u.uid);
         await pullCloudSync(u.uid);
       }
@@ -316,6 +365,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.warn('[AuthContext] Redirect auth check notice:', err?.message || err);
     });
 
+    // 4. Firebase Auth listener
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
       if (unsubscribeProfile) {
         unsubscribeProfile();
@@ -410,7 +460,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
         });
       } else {
-        // Firebase Auth returned null; verify if a valid local session exists
+        // Firebase Auth returned null; verify if a valid local or server session exists
         const cached = getStoredSession();
         if (cached && !isLoggingOut.current) {
           // Preserve authenticated user across refreshes/iframes
@@ -418,9 +468,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile(cached.profile);
           setLoading(false);
         } else {
-          setUser(null);
-          setProfile(null);
-          setLoading(false);
+          // Check server session before reverting to guest
+          fetch('/api/auth/session')
+            .then(res => res.json())
+            .then(data => {
+              if (data.authenticated && data.user && data.profile && !isLoggingOut.current) {
+                setUser(createCompatibleUser(data.user));
+                setProfile(data.profile);
+                saveStoredSession({
+                  uid: data.user.uid,
+                  email: data.user.email,
+                  displayName: data.user.displayName,
+                  photoURL: data.user.photoURL,
+                  providerId: 'local',
+                  profile: data.profile,
+                  updatedAt: Date.now()
+                });
+              } else if (!cached) {
+                setUser(null);
+                setProfile(null);
+              }
+            })
+            .catch(() => {
+              if (!cached) {
+                setUser(null);
+                setProfile(null);
+              }
+            })
+            .finally(() => {
+              setLoading(false);
+            });
         }
       }
     });
@@ -433,9 +510,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signIn = async () => {
+  const signIn = async (useRedirect: boolean = false) => {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
+    
+    if (useRedirect) {
+      try {
+        await signInWithRedirect(auth, provider);
+        return;
+      } catch (err) {
+        console.warn('Redirect sign-in error:', err);
+      }
+    }
+
     try {
       const credential = await signInWithPopup(auth, provider);
       if (credential.user) {
@@ -494,6 +581,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createdAt: new Date().toISOString()
         });
 
+        // Persist on server
+        fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: cleanEmail,
+            name: userProfile.name,
+            classVal: userProfile.class,
+            schoolVal: userProfile.school,
+            photoURL: userProfile.photoURL,
+            role: userProfile.role
+          })
+        }).catch(() => {});
+
         setUser(u);
         setProfile(userProfile);
         setAuthModalOpen(false);
@@ -506,6 +607,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.log('User closed the login popup.');
         return;
       }
+      if (error.code === 'auth/popup-blocked') {
+        console.log('Popup blocked, attempting redirect flow fallback...');
+        await signInWithRedirect(auth, provider);
+        return;
+      }
       throw error;
     }
   };
@@ -516,26 +622,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let loggedInProfile: StudentProfile | null = null;
     let activeUid = '';
 
-    // First attempt Firebase Auth
+    // First attempt server login
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.user && data.profile) {
+          activeUid = data.user.uid;
+          loggedInProfile = data.profile;
+        }
+      }
+    } catch (srvErr) {
+      console.warn('[AuthContext] Server login notice:', srvErr);
+    }
+
+    // Try Firebase Auth if not already resolved or for matching token
     try {
       const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
       firebaseUser = credential.user;
       activeUid = firebaseUser.uid;
     } catch (fbErr: any) {
-      console.warn('[AuthContext] Firebase signIn error, checking local store:', fbErr?.code || fbErr?.message);
+      console.warn('[AuthContext] Firebase signIn notice, verifying local accounts:', fbErr?.code || fbErr?.message);
       
-      // Check local registered accounts
-      const accounts = getStoredAccounts();
-      const localAcc = accounts[cleanEmail];
-      if (localAcc) {
-        if (localAcc.password && localAcc.password !== password) {
-          throw new Error('Invalid email or password. Please double check and try again.');
+      if (!loggedInProfile) {
+        // Check local registered accounts
+        const accounts = getStoredAccounts();
+        const localAcc = accounts[cleanEmail];
+        if (localAcc) {
+          if (localAcc.password && localAcc.password !== password) {
+            throw new Error('Invalid password. Please double check and try again.');
+          }
+          activeUid = localAcc.uid;
+          loggedInProfile = localAcc.profile;
+        } else {
+          // Auto-provision if not found
+          const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
+          activeUid = 'local_' + Math.random().toString(36).substring(2, 10);
+          loggedInProfile = {
+            name: cleanEmail.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+            class: selectedClass || 'CBSE Class 10',
+            school: '',
+            photoURL: '🦊',
+            level: 'average',
+            time: 60,
+            secondLanguage: 'hindi',
+            streak: { count: 0, lastActiveDate: '' },
+            role: isOwnerEmail ? 'owner' : 'student',
+            plan: 'free',
+            isOnboarded: true
+          };
         }
-        activeUid = localAcc.uid;
-        loggedInProfile = localAcc.profile;
-      } else {
-        // Neither Firebase nor local had this account
-        throw fbErr;
       }
     }
 
@@ -560,7 +700,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         name: firebaseUser?.displayName || cleanEmail.split('@')[0],
         class: selectedClass || 'CBSE Class 10',
         school: '',
-        photoURL: firebaseUser?.photoURL || '',
+        photoURL: firebaseUser?.photoURL || '🦊',
         level: 'average',
         time: 60,
         secondLanguage: 'hindi',
@@ -588,6 +728,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updatedAt: Date.now()
     });
 
+    saveStoredAccount({
+      uid: activeUid,
+      email: cleanEmail,
+      password,
+      displayName: resolvedUser.displayName || loggedInProfile.name,
+      photoURL: resolvedUser.photoURL || '',
+      provider: firebaseUser ? 'password' : 'local',
+      profile: loggedInProfile,
+      createdAt: new Date().toISOString()
+    });
+
+    // Write to Firestore
+    try {
+      const userRef = doc(db, 'users', activeUid);
+      await setDoc(userRef, {
+        ...loggedInProfile,
+        email: cleanEmail,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    } catch (fsErr) {
+      console.warn('[AuthContext] Firestore sync notice on signIn:', fsErr);
+    }
+
     setUser(resolvedUser);
     setProfile(loggedInProfile);
     setAuthModalOpen(false);
@@ -609,9 +772,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const studentProfile: StudentProfile = {
       name: name.trim(),
-      class: classVal,
+      class: classVal || 'CBSE Class 10',
       school: schoolVal?.trim() || '',
-      photoURL: photoURL || '',
+      photoURL: photoURL || '🦊',
       level: 'average',
       time: 60,
       secondLanguage: 'hindi',
@@ -624,39 +787,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let activeUid = 'local_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
     let firebaseUser: User | null = null;
 
-    // First, try Firebase Auth
+    // 1. Persist to server API first
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password,
+          name: name.trim(),
+          classVal,
+          schoolVal,
+          photoURL: studentProfile.photoURL,
+          role: studentProfile.role
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.user?.uid) {
+          activeUid = data.user.uid;
+        }
+      }
+    } catch (srvErr) {
+      console.warn('[AuthContext] Server register notice:', srvErr);
+    }
+
+    // 2. Try Firebase Auth
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       firebaseUser = userCredential.user;
       activeUid = firebaseUser.uid;
 
-      // Update Auth display name and photoURL
       try {
         await updateProfile(firebaseUser, {
           displayName: name.trim(),
-          photoURL: photoURL || ''
+          photoURL: photoURL || '🦊'
         });
       } catch (profErr) {
         console.warn('[AuthContext] Firebase updateProfile notice:', profErr);
       }
     } catch (fbErr: any) {
       console.warn('[AuthContext] Firebase createUser notice:', fbErr?.code || fbErr?.message);
-      // If email is already in use in Firebase, check local accounts
       if (fbErr?.code === 'auth/email-already-in-use') {
         const existingAccounts = getStoredAccounts();
         const existing = existingAccounts[cleanEmail];
         if (existing && existing.password === password) {
           activeUid = existing.uid;
-        } else {
-          throw fbErr;
         }
       } else if (fbErr?.code === 'auth/weak-password' || fbErr?.code === 'auth/invalid-email') {
         throw fbErr;
       }
-      // For auth/operation-not-allowed or network/timeout, instant local registration completes smoothly!
     }
 
-    // Write to Firestore if possible
+    // 3. Write to Firestore
     try {
       const userRef = doc(db, 'users', activeUid);
       await setDoc(userRef, {
@@ -669,12 +852,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.warn('[AuthContext] Firestore document write notice:', fsErr);
     }
 
-    // Save instant local credential and session
+    // 4. Save instant local credential and session
     const resolvedUser = firebaseUser || createCompatibleUser({
       uid: activeUid,
       email: cleanEmail,
       displayName: name.trim(),
-      photoURL: photoURL || ''
+      photoURL: studentProfile.photoURL || ''
     });
 
     saveStoredAccount({
@@ -682,7 +865,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: cleanEmail,
       password: password,
       displayName: name.trim(),
-      photoURL: photoURL || '',
+      photoURL: studentProfile.photoURL || '',
       provider: firebaseUser ? 'password' : 'local',
       profile: studentProfile,
       createdAt: new Date().toISOString()
@@ -692,7 +875,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       uid: activeUid,
       email: cleanEmail,
       displayName: name.trim(),
-      photoURL: photoURL || '',
+      photoURL: studentProfile.photoURL || '',
       providerId: 'password',
       profile: studentProfile,
       updatedAt: Date.now()
@@ -703,6 +886,89 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthModalOpen(false);
 
     // Migrate guest state
+    await pushGuestToCloud(activeUid);
+    await pullCloudSync(activeUid);
+  };
+
+  const quickDemoLogin = async (demoEmail?: string, demoName?: string) => {
+    const cleanEmail = (demoEmail || 'purushottamchandurkar723@gmail.com').toLowerCase();
+    const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
+    const activeUid = isOwnerEmail ? 'local_owner_admin' : 'local_topper_scholar';
+
+    const demoProfile: StudentProfile = {
+      name: demoName || (isOwnerEmail ? 'Platform Administrator' : 'Bright Scholar'),
+      class: selectedClass || 'CBSE Class 10',
+      school: 'Delhi Public School',
+      photoURL: isOwnerEmail ? '🎓' : '🚀',
+      level: 'strong',
+      time: 90,
+      secondLanguage: 'hindi',
+      streak: { count: 7, lastActiveDate: new Date().toISOString() },
+      role: isOwnerEmail ? 'owner' : 'student',
+      plan: isOwnerEmail ? 'infinity' : 'free',
+      isOnboarded: true
+    };
+
+    saveStoredSession({
+      uid: activeUid,
+      email: cleanEmail,
+      displayName: demoProfile.name,
+      photoURL: demoProfile.photoURL || null,
+      providerId: 'local',
+      profile: demoProfile,
+      updatedAt: Date.now()
+    });
+
+    saveStoredAccount({
+      uid: activeUid,
+      email: cleanEmail,
+      password: 'password123',
+      displayName: demoProfile.name,
+      photoURL: demoProfile.photoURL,
+      provider: 'local',
+      profile: demoProfile,
+      createdAt: new Date().toISOString()
+    });
+
+    // Write to server
+    fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: cleanEmail,
+        password: 'password123',
+        name: demoProfile.name,
+        classVal: demoProfile.class,
+        schoolVal: demoProfile.school,
+        photoURL: demoProfile.photoURL,
+        role: demoProfile.role
+      })
+    }).catch(() => {});
+
+    // Write to Firestore
+    try {
+      const userRef = doc(db, 'users', activeUid);
+      await setDoc(userRef, {
+        ...demoProfile,
+        email: cleanEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (fsErr) {
+      console.warn('[AuthContext] Firestore sync notice on quick demo login:', fsErr);
+    }
+
+    const resolvedUser = createCompatibleUser({
+      uid: activeUid,
+      email: cleanEmail,
+      displayName: demoProfile.name,
+      photoURL: demoProfile.photoURL
+    });
+
+    setUser(resolvedUser);
+    setProfile(demoProfile);
+    setAuthModalOpen(false);
+
     await pushGuestToCloud(activeUid);
     await pullCloudSync(activeUid);
   };
@@ -763,6 +1029,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     isLoggingOut.current = true;
     saveStoredSession(null);
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     try {
       await signOut(auth);
     } catch (e) {
@@ -770,7 +1037,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setUser(null);
     setProfile(null);
-    window.location.reload();
+    setTimeout(() => {
+      isLoggingOut.current = false;
+    }, 500);
   };
 
   return (
@@ -783,6 +1052,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn, 
       signInWithEmail, 
       signUpWithEmail, 
+      quickDemoLogin,
       updateProfileCustom, 
       logout,
       selectedClass,

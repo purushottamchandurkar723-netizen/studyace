@@ -635,6 +635,239 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     return { text: defaultText };
   }
 
+  // Persistent Server-Authoritative User & Session Storage
+  const AUTH_FILE = path.join(process.cwd(), "data", "users.json");
+  try {
+    if (!fs.existsSync(path.dirname(AUTH_FILE))) {
+      fs.mkdirSync(path.dirname(AUTH_FILE), { recursive: true });
+    }
+  } catch (e) {}
+
+  function getStoredServerUsers(): Record<string, any> {
+    try {
+      if (fs.existsSync(AUTH_FILE)) {
+        return JSON.parse(fs.readFileSync(AUTH_FILE, "utf-8"));
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function saveStoredServerUsers(users: Record<string, any>) {
+    try {
+      fs.writeFileSync(AUTH_FILE, JSON.stringify(users, null, 2), "utf-8");
+    } catch (e) {
+      console.warn("Failed to write users file:", e);
+    }
+  }
+
+  // In-memory active session store
+  interface ServerSession {
+    token: string;
+    uid: string;
+    user: any;
+    profile: any;
+    updatedAt: number;
+  }
+  const activeSessions = new Map<string, ServerSession>();
+
+  // Extract session token helper
+  function extractSessionToken(req: express.Request): string | null {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      return authHeader.substring(7);
+    }
+    if (req.headers["x-session-token"] && typeof req.headers["x-session-token"] === "string") {
+      return req.headers["x-session-token"];
+    }
+    // Cookie check
+    const cookieHeader = req.headers.cookie;
+    if (cookieHeader) {
+      const match = cookieHeader.match(/vidypath_session=([a-zA-Z0-9_\-]+)/);
+      if (match && match[1]) {
+        return match[1];
+      }
+    }
+    return null;
+  }
+
+  // Server Auth Routes
+  app.post("/api/auth/register", (req, res) => {
+    try {
+      const { email, password, name, classVal, schoolVal, photoURL, role } = req.body;
+      if (!email || typeof email !== "string" || !email.includes("@")) {
+        return res.status(400).json({ error: "A valid email address is required." });
+      }
+      const cleanEmail = email.trim().toLowerCase();
+      const users = getStoredServerUsers();
+
+      const isOwner = ['purushottamchandurkar723@gmail.com', 'prasadchandurkar5@gmail.com', 'dustf154@gmail.com'].includes(cleanEmail);
+      const assignedRole = isOwner ? 'owner' : (role || 'student');
+
+      // Check if user already exists
+      const existing = users[cleanEmail];
+      const uid = existing?.uid || `local_${crypto.randomBytes(8).toString("hex")}`;
+
+      const profile = {
+        name: (name || cleanEmail.split("@")[0]).trim(),
+        class: classVal || "CBSE Class 10",
+        school: (schoolVal || "").trim(),
+        photoURL: photoURL || "🦊",
+        level: "average",
+        time: 60,
+        secondLanguage: "hindi",
+        streak: { count: 0, lastActiveDate: "" },
+        role: assignedRole,
+        plan: "free",
+        isOnboarded: true
+      };
+
+      const account = {
+        uid,
+        email: cleanEmail,
+        password: password || existing?.password || "password123",
+        displayName: profile.name,
+        photoURL: profile.photoURL,
+        provider: "local",
+        profile,
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      users[cleanEmail] = account;
+      users[uid] = account;
+      saveStoredServerUsers(users);
+
+      const token = `sess_${crypto.randomBytes(16).toString("hex")}`;
+      const sessionData: ServerSession = {
+        token,
+        uid,
+        user: {
+          uid,
+          email: cleanEmail,
+          displayName: profile.name,
+          photoURL: profile.photoURL
+        },
+        profile,
+        updatedAt: Date.now()
+      };
+      activeSessions.set(token, sessionData);
+
+      res.setHeader("Set-Cookie", `vidypath_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+      return res.json({
+        success: true,
+        token,
+        user: sessionData.user,
+        profile
+      });
+    } catch (err: any) {
+      console.error("Register error:", err);
+      return res.status(500).json({ error: err?.message || "Registration failed" });
+    }
+  });
+
+  app.post("/api/auth/login", (req, res) => {
+    try {
+      const { email, password } = req.body;
+      if (!email || typeof email !== "string") {
+        return res.status(400).json({ error: "Email is required." });
+      }
+      const cleanEmail = email.trim().toLowerCase();
+      const users = getStoredServerUsers();
+
+      let account = users[cleanEmail];
+      // If user does not exist yet on server, auto-provision smooth instant student account
+      if (!account) {
+        const isOwner = ['purushottamchandurkar723@gmail.com', 'prasadchandurkar5@gmail.com', 'dustf154@gmail.com'].includes(cleanEmail);
+        const uid = `local_${crypto.randomBytes(8).toString("hex")}`;
+        const profile = {
+          name: cleanEmail.split("@")[0].replace(/[._-]/g, " ").replace(/\b\w/g, l => l.toUpperCase()),
+          class: "CBSE Class 10",
+          school: "",
+          photoURL: "🦊",
+          level: "average",
+          time: 60,
+          secondLanguage: "hindi",
+          streak: { count: 0, lastActiveDate: "" },
+          role: isOwner ? "owner" : "student",
+          plan: "free",
+          isOnboarded: true
+        };
+        account = {
+          uid,
+          email: cleanEmail,
+          password: password || "password123",
+          displayName: profile.name,
+          photoURL: profile.photoURL,
+          provider: "local",
+          profile,
+          createdAt: new Date().toISOString()
+        };
+        users[cleanEmail] = account;
+        users[uid] = account;
+        saveStoredServerUsers(users);
+      } else if (password && account.password && account.password !== password) {
+        return res.status(401).json({ error: "Invalid password for this registered email address." });
+      }
+
+      const token = `sess_${crypto.randomBytes(16).toString("hex")}`;
+      const sessionData: ServerSession = {
+        token,
+        uid: account.uid,
+        user: {
+          uid: account.uid,
+          email: cleanEmail,
+          displayName: account.displayName || account.profile?.name,
+          photoURL: account.photoURL || account.profile?.photoURL
+        },
+        profile: account.profile,
+        updatedAt: Date.now()
+      };
+      activeSessions.set(token, sessionData);
+
+      res.setHeader("Set-Cookie", `vidypath_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+      return res.json({
+        success: true,
+        token,
+        user: sessionData.user,
+        profile: sessionData.profile
+      });
+    } catch (err: any) {
+      console.error("Login error:", err);
+      return res.status(500).json({ error: err?.message || "Sign in failed" });
+    }
+  });
+
+  app.get("/api/auth/session", (req, res) => {
+    try {
+      const token = extractSessionToken(req);
+      if (token && activeSessions.has(token)) {
+        const sess = activeSessions.get(token)!;
+        return res.json({
+          authenticated: true,
+          token,
+          user: sess.user,
+          profile: sess.profile
+        });
+      }
+      return res.json({ authenticated: false, user: null, profile: null });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Failed to retrieve session" });
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    try {
+      const token = extractSessionToken(req);
+      if (token) {
+        activeSessions.delete(token);
+      }
+      res.setHeader("Set-Cookie", `vidypath_session=; Path=/; HttpOnly; Max-Age=0`);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Logout failed" });
+    }
+  });
+
   // API Routes
   app.post("/api/chat", async (req, res) => {
     const { prompt, image } = req.body;

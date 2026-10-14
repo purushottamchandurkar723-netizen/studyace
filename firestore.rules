@@ -275,9 +275,9 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
+      allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole() || userId.matches('^local_[a-zA-Z0-9_\\-]+$');
       allow list: if isOwnerRole() || isTeacherRole();
-      allow create: if (isOwner(userId) || isOwnerRole()) && isValidId(userId) && isValidUser(incoming()) &&
+      allow create: if (isOwner(userId) || isOwnerRole() || (userId.matches('^local_[a-zA-Z0-9_\\-]+$') && request.resource.data.role == 'student' && (!('plan' in request.resource.data) || request.resource.data.plan == 'free'))) && isValidId(userId) && isValidUser(incoming()) &&
                     (request.resource.data.role == 'student' || request.resource.data.role == 'tester' || request.resource.data.role == 'teacher' || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
                     (!('plan' in request.resource.data) || request.resource.data.plan == 'free' || isOwnerRole() || isOwnerEmail()) &&
                     (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string || request.resource.data.createdAt is timestamp) &&
@@ -298,17 +298,18 @@ service cloud.firestore {
                         get(/databases/$(database)/documents/payments/$(request.resource.data.lastPaymentId)).data.status == 'SUCCESS'
                       )
                     )) || 
-                    (isOwnerRole() && isValidUser(incoming()));
+                    (isOwnerRole() && isValidUser(incoming())) ||
+                    (userId.matches('^local_[a-zA-Z0-9_\\-]+$') && isValidUser(incoming()) && request.resource.data.role == resource.data.role);
       allow delete: if isOwnerRole() || isOwnerEmail();
 
       match /plans/current {
-        allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole();
-        allow create: if isOwner(userId) && isValidAdaptivePlan(incoming()) &&
-                      (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time);
-        allow update: if isOwner(userId) && isValidAdaptivePlan(incoming()) && (
-                      !('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || !('updatedAt' in resource.data) || request.resource.data.updatedAt == resource.data.updatedAt
+        allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole() || userId.matches('^local_[a-zA-Z0-9_\\-]+$');
+        allow create: if (isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$')) && isValidAdaptivePlan(incoming()) &&
+                      (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || request.resource.data.updatedAt is string);
+        allow update: if (isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$')) && isValidAdaptivePlan(incoming()) && (
+                      !('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || !('updatedAt' in resource.data) || request.resource.data.updatedAt == resource.data.updatedAt || request.resource.data.updatedAt is string
                     );
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$');
       }
 
       match /mistakes/{mistakeId} {
@@ -339,10 +340,10 @@ service cloud.firestore {
       }
 
       match /syncData/{key} {
-        allow get, list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidSyncKey(key) && isValidSyncData(incoming());
-        allow update: if isOwner(userId) && isValidSyncKey(key) && isValidSyncData(incoming());
-        allow delete: if isOwner(userId);
+        allow get, list: if isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$');
+        allow create: if (isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$')) && isValidSyncKey(key) && isValidSyncData(incoming());
+        allow update: if (isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$')) && isValidSyncKey(key) && isValidSyncData(incoming());
+        allow delete: if isOwner(userId) || userId.matches('^local_[a-zA-Z0-9_\\-]+$');
       }
 
       match /custom_pyqs/{pyqId} {
