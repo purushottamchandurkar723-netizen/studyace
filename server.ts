@@ -693,7 +693,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
   // Server Auth Routes
   app.post("/api/auth/register", (req, res) => {
     try {
-      const { email, password, name, classVal, schoolVal, photoURL, role } = req.body;
+      const { email, password, name, classVal, schoolVal, photoURL, role, uid: clientUid } = req.body;
       if (!email || typeof email !== "string" || !email.includes("@")) {
         return res.status(400).json({ error: "A valid email address is required." });
       }
@@ -704,10 +704,17 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
       const assignedRole = isOwner ? 'owner' : (role || 'student');
 
       // Check if user already exists
-      const existing = users[cleanEmail];
-      const uid = existing?.uid || `local_${crypto.randomBytes(8).toString("hex")}`;
+      const existing = users[cleanEmail] || (clientUid && users[clientUid]);
+      const uid = (typeof clientUid === 'string' && clientUid.trim()) 
+        ? clientUid.trim() 
+        : (existing?.uid || `local_${crypto.randomBytes(8).toString("hex")}`);
 
-      const profile = {
+      const profile = existing?.profile ? {
+        ...existing.profile,
+        name: (name || existing.profile.name || cleanEmail.split("@")[0]).trim(),
+        photoURL: photoURL || existing.profile.photoURL || "🦊",
+        role: isOwner ? 'owner' : existing.profile.role
+      } : {
         name: (name || cleanEmail.split("@")[0]).trim(),
         class: classVal || "CBSE Class 10",
         school: (schoolVal || "").trim(),
@@ -727,7 +734,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         password: password || existing?.password || "password123",
         displayName: profile.name,
         photoURL: profile.photoURL,
-        provider: "local",
+        provider: (typeof clientUid === 'string' && !clientUid.startsWith('local_')) ? 'google' : 'local',
         profile,
         createdAt: existing?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()

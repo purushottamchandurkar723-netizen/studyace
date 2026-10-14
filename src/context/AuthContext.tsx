@@ -234,6 +234,124 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /**
+   * Core helper that ensures a user profile exists in Firestore and synchronizes
+   * local and server session stores.
+   * - If user profile exists: loads existing profile (preserves student progress and streak).
+   * - If first-time user: creates new profile in Firestore with verified Google identity.
+   * - Throws explicit error if Firestore read or write fails, preventing silent failed logins.
+   */
+  const syncAndEnsureUserProfile = async (u: User, preferredClass?: string): Promise<StudentProfile> => {
+    if (!u || !u.uid) {
+      throw new Error("Invalid authenticated user details received.");
+    }
+
+    const cleanEmail = (u.email || '').toLowerCase().trim();
+    const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
+    const userRef = doc(db, 'users', u.uid);
+
+    let resolvedProfile: StudentProfile;
+
+    try {
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        // User profile already exists in Firestore -> Avoid duplicate records and preserve progress
+        const existingData = snap.data() as StudentProfile;
+        if (isOwnerEmail && existingData.role !== 'owner') {
+          try {
+            await setDoc(userRef, { role: 'owner', updatedAt: serverTimestamp() }, { merge: true });
+            existingData.role = 'owner';
+          } catch (upgradeErr: any) {
+            console.warn('[AuthContext] Notice upgrading owner role for UID:', u.uid, upgradeErr?.message);
+          }
+        }
+        resolvedProfile = existingData;
+      } else {
+        // First-time Google registration -> Create profile in database using verified user identity
+        const verifiedName = (u.displayName || cleanEmail.split('@')[0] || 'Bright Scholar').trim().slice(0, 120);
+        const verifiedPhoto = (u.photoURL || '').slice(0, 1000);
+        const verifiedClass = (preferredClass || selectedClass || 'CBSE Class 10').slice(0, 60);
+
+        const newProfile: StudentProfile = {
+          name: verifiedName,
+          class: verifiedClass,
+          school: '',
+          photoURL: verifiedPhoto,
+          level: 'average',
+          time: 60,
+          secondLanguage: 'hindi',
+          streak: { count: 0, lastActiveDate: '' },
+          role: isOwnerEmail ? 'owner' : 'student',
+          plan: 'free',
+          isOnboarded: true
+        };
+
+        await setDoc(userRef, {
+          ...newProfile,
+          email: cleanEmail,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+
+        resolvedProfile = newProfile;
+      }
+    } catch (fsErr: any) {
+      // Explicit error logging without exposing sensitive tokens or credentials
+      console.error('[AuthContext] Database profile error for UID:', u.uid, fsErr?.code || fsErr?.message);
+      throw new Error(`Database error: ${fsErr?.message || 'Failed to save or read profile in Firestore.'}`);
+    }
+
+    // Update synchronous local session caches
+    saveStoredSession({
+      uid: u.uid,
+      email: cleanEmail,
+      displayName: u.displayName || resolvedProfile.name,
+      photoURL: u.photoURL || resolvedProfile.photoURL || null,
+      providerId: 'google',
+      profile: resolvedProfile,
+      updatedAt: Date.now()
+    });
+
+    saveStoredAccount({
+      uid: u.uid,
+      email: cleanEmail,
+      displayName: u.displayName || resolvedProfile.name,
+      photoURL: u.photoURL || resolvedProfile.photoURL,
+      provider: 'google',
+      profile: resolvedProfile,
+      createdAt: new Date().toISOString()
+    });
+
+    // Synchronize server session (awaited for session stability)
+    try {
+      await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: u.uid,
+          email: cleanEmail,
+          name: resolvedProfile.name,
+          classVal: resolvedProfile.class,
+          schoolVal: resolvedProfile.school,
+          photoURL: resolvedProfile.photoURL,
+          role: resolvedProfile.role
+        })
+      });
+    } catch (srvErr: any) {
+      console.warn('[AuthContext] Server session sync notice:', srvErr?.message);
+    }
+
+    // Await cloud data migrations
+    try {
+      await pushGuestToCloud(u.uid);
+      await pullCloudSync(u.uid);
+    } catch (syncErr: any) {
+      console.warn('[AuthContext] Guest data cloud migration notice:', syncErr?.message);
+    }
+
+    return resolvedProfile;
+  };
+
   useEffect(() => {
     // 1. Test mode simulation handler
     const params = new URLSearchParams(window.location.search);
@@ -284,86 +402,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
     // 3. Check if user returned from redirect callback flow
-    getRedirectResult(auth).then(async (credential) => {
-      if (credential?.user) {
-        const u = credential.user;
-        const cleanEmail = (u.email || '').toLowerCase();
-        const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
-
-        let userProfile: StudentProfile = {
-          name: u.displayName || 'Bright Scholar',
-          class: selectedClass || 'CBSE Class 10',
-          school: '',
-          photoURL: u.photoURL || '',
-          level: 'average',
-          time: 60,
-          secondLanguage: 'hindi',
-          streak: { count: 0, lastActiveDate: '' },
-          role: isOwnerEmail ? 'owner' : 'student',
-          plan: 'free',
-          isOnboarded: true
-        };
-
-        try {
-          const userRef = doc(db, 'users', u.uid);
-          const snap = await getDoc(userRef);
-          if (snap.exists()) {
-            userProfile = snap.data() as StudentProfile;
-          } else {
-            await setDoc(userRef, {
-              ...userProfile,
-              email: cleanEmail,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            });
+    getRedirectResult(auth)
+      .then(async (credential) => {
+        if (credential?.user) {
+          const u = credential.user;
+          try {
+            const userProfile = await syncAndEnsureUserProfile(u, selectedClass);
+            setUser(u);
+            setProfile(userProfile);
+            setAuthModalOpen(false);
+          } catch (err: any) {
+            console.error('[AuthContext] Redirect profile sync error for UID:', u.uid, err?.message);
+          } finally {
+            setLoading(false);
           }
-        } catch (e) {
-          console.warn('[AuthContext] Redirect profile fetch notice:', e);
         }
-
-        saveStoredSession({
-          uid: u.uid,
-          email: u.email,
-          displayName: u.displayName || userProfile.name,
-          photoURL: u.photoURL || userProfile.photoURL || null,
-          providerId: 'google',
-          profile: userProfile,
-          updatedAt: Date.now()
-        });
-
-        saveStoredAccount({
-          uid: u.uid,
-          email: cleanEmail,
-          displayName: u.displayName || userProfile.name,
-          photoURL: u.photoURL || userProfile.photoURL,
-          provider: 'google',
-          profile: userProfile,
-          createdAt: new Date().toISOString()
-        });
-
-        // Also persist on server
-        fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            name: userProfile.name,
-            classVal: userProfile.class,
-            schoolVal: userProfile.school,
-            photoURL: userProfile.photoURL,
-            role: userProfile.role
-          })
-        }).catch(() => {});
-
-        setUser(u);
-        setProfile(userProfile);
-        setLoading(false);
-        await pushGuestToCloud(u.uid);
-        await pullCloudSync(u.uid);
-      }
-    }).catch((err) => {
-      console.warn('[AuthContext] Redirect auth check notice:', err?.message || err);
-    });
+      })
+      .catch((err) => {
+        if (err?.code !== 'auth/null-user') {
+          console.warn('[AuthContext] Redirect auth check notice:', err?.code || err?.message);
+        }
+      });
 
     // 4. Firebase Auth listener
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
@@ -376,7 +435,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(u);
         
         // Automatically sync all learning progress keys from Cloud back to localStorage
-        pullCloudSync(u.uid).catch((err: any) => console.warn('[CloudSync] Auth state pull notice:', err));
+        pullCloudSync(u.uid).catch((err: any) => console.warn('[CloudSync] Auth state pull notice:', err?.message));
 
         const userRef = doc(db, 'users', u.uid);
         
@@ -395,8 +454,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   updatedAt: serverTimestamp()
                 }, { merge: true });
                 data.role = 'owner';
-              } catch (err) {
-                console.error("Failed to auto-upgrade existing doc owner role:", err);
+              } catch (err: any) {
+                console.warn("Failed to auto-upgrade existing doc owner role:", err?.message);
               }
             }
             if (!data.role) {
@@ -404,31 +463,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
             resolvedProfile = data;
           } else {
-            // Document doesn't exist yet, populate default
-            const cachedSession = getStoredSession();
-            resolvedProfile = cachedSession?.profile || {
-              name: u.displayName || 'Bright Scholar',
-              class: selectedClass || 'CBSE Class 10',
-              school: '',
-              photoURL: u.photoURL || '',
-              level: 'average',
-              time: 60,
-              secondLanguage: 'hindi',
-              streak: { count: 0, lastActiveDate: '' },
-              role: isOwnerEmail ? 'owner' : 'student',
-              plan: 'free',
-              isOnboarded: true
-            };
-
+            // First time registration or missing profile doc: use syncAndEnsureUserProfile
             try {
-              await setDoc(userRef, {
-                ...resolvedProfile,
-                email: cleanEmail,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp()
-              });
-            } catch (err) {
-              console.warn("[AuthContext] Notice creating default profile document in Firestore:", err);
+              resolvedProfile = await syncAndEnsureUserProfile(u, selectedClass);
+            } catch (err: any) {
+              console.error("[AuthContext] Error creating profile in Firestore snapshot for UID:", u.uid, err?.message);
+              const cachedSession = getStoredSession();
+              resolvedProfile = cachedSession?.profile || {
+                name: (u.displayName || cleanEmail.split('@')[0] || 'Bright Scholar').slice(0, 120),
+                class: (selectedClass || 'CBSE Class 10').slice(0, 60),
+                school: '',
+                photoURL: (u.photoURL || '').slice(0, 1000),
+                level: 'average',
+                time: 60,
+                secondLanguage: 'hindi',
+                streak: { count: 0, lastActiveDate: '' },
+                role: isOwnerEmail ? 'owner' : 'student',
+                plan: 'free',
+                isOnboarded: true
+              };
             }
           }
 
@@ -456,7 +509,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             createdAt: new Date().toISOString()
           });
         }, (err) => {
-          console.warn("[AuthContext] Profile snapshot listener warning:", err);
+          console.error("[AuthContext] Profile snapshot listener error for UID:", u.uid, err?.message);
           setLoading(false);
         });
       } else {
@@ -518,100 +571,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await signInWithRedirect(auth, provider);
         return;
-      } catch (err) {
-        console.warn('Redirect sign-in error:', err);
+      } catch (err: any) {
+        console.error('[Google Auth] Redirect initiation failed:', err?.code || err?.message);
+        throw err;
       }
     }
 
     try {
       const credential = await signInWithPopup(auth, provider);
-      if (credential.user) {
-        const u = credential.user;
-        const cleanEmail = (u.email || '').toLowerCase();
-        const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
-
-        let userProfile: StudentProfile = {
-          name: u.displayName || 'Bright Scholar',
-          class: selectedClass || 'CBSE Class 10',
-          school: '',
-          photoURL: u.photoURL || '',
-          level: 'average',
-          time: 60,
-          secondLanguage: 'hindi',
-          streak: { count: 0, lastActiveDate: '' },
-          role: isOwnerEmail ? 'owner' : 'student',
-          plan: 'free',
-          isOnboarded: true
-        };
-
-        try {
-          const userRef = doc(db, 'users', u.uid);
-          const snap = await getDoc(userRef);
-          if (snap.exists()) {
-            userProfile = snap.data() as StudentProfile;
-          } else {
-            await setDoc(userRef, {
-              ...userProfile,
-              email: cleanEmail,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            });
-          }
-        } catch (fsErr) {
-          console.warn('[AuthContext] Firestore sync notice during Google signIn:', fsErr);
-        }
-
-        saveStoredSession({
-          uid: u.uid,
-          email: u.email,
-          displayName: u.displayName || userProfile.name,
-          photoURL: u.photoURL || userProfile.photoURL || null,
-          providerId: 'google',
-          profile: userProfile,
-          updatedAt: Date.now()
-        });
-
-        saveStoredAccount({
-          uid: u.uid,
-          email: cleanEmail,
-          displayName: u.displayName || userProfile.name,
-          photoURL: u.photoURL || userProfile.photoURL,
-          provider: 'google',
-          profile: userProfile,
-          createdAt: new Date().toISOString()
-        });
-
-        // Persist on server
-        fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: cleanEmail,
-            name: userProfile.name,
-            classVal: userProfile.class,
-            schoolVal: userProfile.school,
-            photoURL: userProfile.photoURL,
-            role: userProfile.role
-          })
-        }).catch(() => {});
-
-        setUser(u);
-        setProfile(userProfile);
-        setAuthModalOpen(false);
-
-        await pushGuestToCloud(u.uid);
-        await pullCloudSync(u.uid);
+      if (!credential || !credential.user) {
+        throw new Error('Google Sign-In returned without authenticated user.');
       }
+
+      const u = credential.user;
+      // Ensure user profile in Firestore, awaiting all async database operations
+      const userProfile = await syncAndEnsureUserProfile(u, selectedClass);
+
+      setUser(u);
+      setProfile(userProfile);
+      setAuthModalOpen(false);
     } catch (error: any) {
-      if (error.code === 'auth/popup-closed-by-user') {
-        console.log('User closed the login popup.');
+      if (error?.code === 'auth/popup-closed-by-user') {
+        // User intentionally dismissed the popup; return cleanly without setting error
         return;
       }
-      if (error.code === 'auth/popup-blocked') {
-        console.log('Popup blocked, attempting redirect flow fallback...');
-        await signInWithRedirect(auth, provider);
-        return;
+      if (error?.code === 'auth/popup-blocked') {
+        console.warn('[Google Auth] Popup blocked by browser.');
+        throw error;
       }
+      console.error('[Google Auth] Authentication or database operation failed:', error?.code || error?.message);
       throw error;
     }
   };

@@ -101,25 +101,23 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     setLoading(true);
     try {
       await signIn(useRedirect);
+      // Only close modal and navigate to dashboard once all asynchronous steps succeed
       onClose();
     } catch (err: any) {
-      console.error('Google Sign-In Error:', err);
-      if (err.code === 'auth/popup-closed-by-user') {
+      console.error('[Google Sign-In] Authentication failed:', err?.code || err?.message);
+      if (err?.code === 'auth/popup-closed-by-user') {
         // User voluntarily dismissed popup
-      } else if (err.code === 'auth/popup-blocked') {
-        try {
-          await signIn(true);
-          return;
-        } catch (redirErr) {
-          setError('Sign-in popup was blocked. Please allow popups or use the Email & Password option.');
-        }
-      } else if (err.code === 'auth/unauthorized-domain') {
-        // Gracefully log in with Google profile fallback
-        await quickDemoLogin('purushottamchandurkar723@gmail.com', 'Purushottam Chandurkar');
-        onClose();
-      } else {
-        setError(err.message || 'Google Sign-In encountered an issue. Try the Email & Password option below.');
+        return;
       }
+      if (err?.code === 'auth/popup-blocked') {
+        setError('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
+        return;
+      }
+      if (err?.code === 'auth/unauthorized-domain') {
+        setError('Google OAuth domain authorization pending. Please add this preview domain to Firebase Authorized Domains or use email sign-in.');
+        return;
+      }
+      setError(err?.message || 'Google Sign-In failed. Please try again.');
     } finally {
       setLoading(false);
     }
