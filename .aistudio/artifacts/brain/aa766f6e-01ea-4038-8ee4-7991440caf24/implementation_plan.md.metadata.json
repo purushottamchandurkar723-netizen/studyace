@@ -1,6 +1,6 @@
 {
-  "summary": "Implementation plan for fixing user signup creation and persistent session recovery on page refresh using a dual Firebase and instant local credential storage architecture.",
-  "updatedAt": "2026-10-13T15:16:07.758210340Z",
+  "summary": "Plan to remove 'Continue with Google' and make Email and Password the exclusive authentication method across StudyAce.",
+  "updatedAt": "2026-10-15T14:25:49.160090720Z",
   "requestFeedback": true,
   "userFacing": true
 }

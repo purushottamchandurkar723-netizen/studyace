@@ -94,6 +94,10 @@ function getStoredSession(): StoredSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed.uid === 'string') {
+      if (parsed.uid === 'local_owner_admin' || parsed.uid === 'local_topper_scholar') {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+        return null;
+      }
       return parsed;
     }
   } catch (e) {
@@ -118,7 +122,13 @@ function getStoredAccounts(): Record<string, StoredAccount> {
   try {
     const raw = localStorage.getItem(USERS_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) || {};
+    const parsed = JSON.parse(raw) || {};
+    if (parsed['local_owner_admin'] || parsed['local_topper_scholar']) {
+      delete parsed['local_owner_admin'];
+      delete parsed['local_topper_scholar'];
+      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(parsed));
+    }
+    return parsed;
   } catch (e) {
     return {};
   }
@@ -174,7 +184,6 @@ interface AuthContextType {
     schoolVal?: string, 
     photoURL?: string
   ) => Promise<void>;
-  quickDemoLogin: (email?: string, name?: string) => Promise<void>;
   updateProfileCustom: (updates: Partial<StudentProfile>) => Promise<void>;
   logout: () => Promise<void>;
   selectedClass: string;
@@ -286,6 +295,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (isOwnerEmail && existingData.role !== 'owner') {
             existingData.role = 'owner';
           }
+          // Enrich profile if photo or name were missing in existing doc
+          if (!existingData.photoURL && verifiedPhoto) {
+            existingData.photoURL = verifiedPhoto;
+          }
+          if ((!existingData.name || existingData.name === 'Bright Scholar') && verifiedName) {
+            existingData.name = verifiedName;
+          }
           resolvedProfile = { ...resolvedProfile, ...existingData };
         }
       } catch (readErr: any) {
@@ -324,15 +340,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // 3. Persist / update Firestore document with merge: true
       try {
-        const payload: Record<string, any> = {
+        const rawPayload: Record<string, any> = {
           ...resolvedProfile,
           email: cleanEmail,
           updatedAt: serverTimestamp()
         };
         if (!docExisted) {
-          payload.createdAt = serverTimestamp();
+          rawPayload.createdAt = serverTimestamp();
         }
-        await setDoc(userRef, payload, { merge: true });
+        // Remove undefined keys to prevent Firestore write rejection
+        const cleanPayload: Record<string, any> = {};
+        for (const [key, value] of Object.entries(rawPayload)) {
+          if (value !== undefined) {
+            cleanPayload[key] = value;
+          }
+        }
+        await setDoc(userRef, cleanPayload, { merge: true });
       } catch (writeErr: any) {
         console.error('[AuthContext] Firestore write notice for UID:', u.uid, writeErr?.code || writeErr?.message);
       }
@@ -603,8 +626,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = async (useRedirect: boolean = false): Promise<boolean> => {
     const provider = new GoogleAuthProvider();
+    // Comprehensive OpenID and Google OAuth scopes to guarantee user identity and profile information
+    provider.addScope('openid');
     provider.addScope('profile');
     provider.addScope('email');
+    provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
+    provider.addScope('https://www.googleapis.com/auth/userinfo.email');
     // Prompt both account selection and consent so that Google's permissions screen with "Cancel" and "Continue" buttons is displayed
     provider.setCustomParameters({ prompt: 'select_account consent' });
     
@@ -638,8 +665,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       if (error?.code === 'auth/popup-blocked') {
-        console.warn('[Google Auth] Popup blocked by browser.');
-        throw error;
+        console.warn('[Google Auth] Popup blocked by browser, attempting redirect fallback...');
+        try {
+          await signInWithRedirect(auth, provider);
+          return false;
+        } catch (redirErr) {
+          console.error('[Google Auth] Redirect fallback also failed:', redirErr);
+          throw error;
+        }
       }
       console.error('[Google Auth] Authentication or database operation failed:', error?.code || error?.message);
       throw error;
@@ -920,89 +953,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await pullCloudSync(activeUid);
   };
 
-  const quickDemoLogin = async (demoEmail?: string, demoName?: string) => {
-    const cleanEmail = (demoEmail || 'purushottamchandurkar723@gmail.com').toLowerCase();
-    const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
-    const activeUid = isOwnerEmail ? 'local_owner_admin' : 'local_topper_scholar';
-
-    const demoProfile: StudentProfile = {
-      name: demoName || (isOwnerEmail ? 'Platform Administrator' : 'Bright Scholar'),
-      class: selectedClass || 'CBSE Class 10',
-      school: 'Delhi Public School',
-      photoURL: isOwnerEmail ? '🎓' : '🚀',
-      level: 'strong',
-      time: 90,
-      secondLanguage: 'hindi',
-      streak: { count: 7, lastActiveDate: new Date().toISOString() },
-      role: isOwnerEmail ? 'owner' : 'student',
-      plan: isOwnerEmail ? 'infinity' : 'free',
-      isOnboarded: true
-    };
-
-    saveStoredSession({
-      uid: activeUid,
-      email: cleanEmail,
-      displayName: demoProfile.name,
-      photoURL: demoProfile.photoURL || null,
-      providerId: 'local',
-      profile: demoProfile,
-      updatedAt: Date.now()
-    });
-
-    saveStoredAccount({
-      uid: activeUid,
-      email: cleanEmail,
-      password: 'password123',
-      displayName: demoProfile.name,
-      photoURL: demoProfile.photoURL,
-      provider: 'local',
-      profile: demoProfile,
-      createdAt: new Date().toISOString()
-    });
-
-    // Write to server
-    fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: cleanEmail,
-        password: 'password123',
-        name: demoProfile.name,
-        classVal: demoProfile.class,
-        schoolVal: demoProfile.school,
-        photoURL: demoProfile.photoURL,
-        role: demoProfile.role
-      })
-    }).catch(() => {});
-
-    // Write to Firestore
-    try {
-      const userRef = doc(db, 'users', activeUid);
-      await setDoc(userRef, {
-        ...demoProfile,
-        email: cleanEmail,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-    } catch (fsErr) {
-      console.warn('[AuthContext] Firestore sync notice on quick demo login:', fsErr);
-    }
-
-    const resolvedUser = createCompatibleUser({
-      uid: activeUid,
-      email: cleanEmail,
-      displayName: demoProfile.name,
-      photoURL: demoProfile.photoURL
-    });
-
-    setUser(resolvedUser);
-    setProfile(demoProfile);
-    setAuthModalOpen(false);
-
-    await pushGuestToCloud(activeUid);
-    await pullCloudSync(activeUid);
-  };
-
   const updateProfileCustom = async (updates: Partial<StudentProfile>) => {
     const currentUid = user?.uid || auth.currentUser?.uid;
     if (!currentUid) throw new Error('Not authenticated');
@@ -1082,7 +1032,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signIn, 
       signInWithEmail, 
       signUpWithEmail, 
-      quickDemoLogin,
       updateProfileCustom, 
       logout,
       selectedClass,

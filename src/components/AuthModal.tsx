@@ -17,7 +17,7 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({ onClose }: AuthModalProps) {
-  const { signIn, signInWithEmail, signUpWithEmail, quickDemoLogin } = useAuth();
+  const { signInWithEmail, signUpWithEmail } = useAuth();
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -88,38 +88,9 @@ export default function AuthModal({ onClose }: AuthModalProps) {
       } else if (err.code === 'auth/weak-password') {
         errMsg = 'Password is too weak. Please use at least 6 characters.';
       } else if (err.code === 'auth/unauthorized-domain') {
-        errMsg = 'Google OAuth domain authorization pending. Please use the Email & Password form below to sign in instantly!';
+        errMsg = 'Authentication domain configuration issue. Please use the Email & Password form to sign in.';
       }
       setError(errMsg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGoogleSignIn = async (useRedirect: boolean = false) => {
-    setError(null);
-    setLoading(true);
-    try {
-      const success = await signIn(useRedirect);
-      // Only close modal and navigate to dashboard if authentication successfully completed
-      if (success) {
-        onClose();
-      }
-    } catch (err: any) {
-      console.error('[Google Sign-In] Authentication failed:', err?.code || err?.message);
-      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
-        // User voluntarily dismissed popup / clicked Cancel
-        return;
-      }
-      if (err?.code === 'auth/popup-blocked') {
-        setError('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
-        return;
-      }
-      if (err?.code === 'auth/unauthorized-domain') {
-        setError('Google OAuth domain authorization pending. Please add this preview domain to Firebase Authorized Domains or use email sign-in.');
-        return;
-      }
-      setError(err?.message || 'Google Sign-In failed. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -339,53 +310,6 @@ export default function AuthModal({ onClose }: AuthModalProps) {
             {loading ? 'Processing...' : isSignUp ? 'Register & Enter Classroom' : 'Sign In'}
           </button>
         </form>
-
-        {/* Separator */}
-        <div className="relative flex py-1 items-center">
-          <div className="flex-grow border-t border-border"></div>
-          <span className="flex-shrink mx-4 text-[9px] font-black text-ink3 uppercase tracking-widest">OR</span>
-          <div className="flex-grow border-t border-border"></div>
-        </div>
-
-        {/* Google sign-in */}
-        <button
-          onClick={() => handleGoogleSignIn(false)}
-          disabled={loading}
-          type="button"
-          className="w-full py-3 bg-surface hover:bg-surface2 border border-border text-ink hover:text-ink font-bold text-xs rounded-2xl transition-all flex items-center justify-center gap-3 active:scale-95 cursor-pointer"
-        >
-          {/* Flat Google logo svg */}
-          <svg className="w-4 h-4" viewBox="0 0 24 24">
-            <path
-              fill="#EA4335"
-              d="M12.24 10.285V14.4h6.887c-.648 2.41-2.519 4.114-5.136 4.114A5.88 5.88 0 0 1 8 12.63a5.88 5.88 0 0 1 5.99-5.885c1.554 0 2.943.593 3.99 1.554l3.15-3.15C19.141 3.257 16.326 2 12.991 2 7.03 2 2.2 6.83 2.2 12.79c0 5.96 4.83 10.79 10.791 10.79 5.82 0 10.93-4.114 10.93-10.79 0-.671-.05-1.343-.16-1.99H12.24Z"
-            />
-          </svg>
-          Continue with Google
-        </button>
-
-        {/* Instant 1-Click Scholar Demo Login */}
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={async () => {
-              setLoading(true);
-              try {
-                await quickDemoLogin('purushottamchandurkar723@gmail.com', 'Purushottam Chandurkar');
-                onClose();
-              } catch (e: any) {
-                setError(e.message || 'Quick login notice');
-              } finally {
-                setLoading(false);
-              }
-            }}
-            disabled={loading}
-            className="w-full py-2.5 px-3 bg-orange-lt/60 hover:bg-orange-lt text-orange border border-orange-mid/40 rounded-2xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
-          >
-            <span>⚡</span>
-            <span>1-Click Instant Scholar Login (Bypass All Auth)</span>
-          </button>
-        </div>
 
         {/* Footer toggling */}
         <div className="text-center pt-2">
