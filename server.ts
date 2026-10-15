@@ -660,7 +660,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     }
   }
 
-  // In-memory active session store
+  // Persistent active session store
   interface ServerSession {
     token: string;
     uid: string;
@@ -668,7 +668,35 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     profile: any;
     updatedAt: number;
   }
-  const activeSessions = new Map<string, ServerSession>();
+
+  const SESSIONS_FILE = path.join(process.cwd(), "data", "sessions.json");
+
+  function loadStoredSessions(): Map<string, ServerSession> {
+    const map = new Map<string, ServerSession>();
+    try {
+      if (fs.existsSync(SESSIONS_FILE)) {
+        const data = JSON.parse(fs.readFileSync(SESSIONS_FILE, "utf-8"));
+        for (const [k, v] of Object.entries(data)) {
+          map.set(k, v as ServerSession);
+        }
+      }
+    } catch (e) {}
+    return map;
+  }
+
+  function saveStoredSessions(map: Map<string, ServerSession>) {
+    try {
+      const obj: Record<string, ServerSession> = {};
+      for (const [k, v] of map.entries()) {
+        obj[k] = v;
+      }
+      fs.writeFileSync(SESSIONS_FILE, JSON.stringify(obj, null, 2), "utf-8");
+    } catch (e) {
+      console.warn("Failed to write sessions file:", e);
+    }
+  }
+
+  const activeSessions = loadStoredSessions();
 
   // Extract session token helper
   function extractSessionToken(req: express.Request): string | null {
@@ -678,6 +706,9 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
     }
     if (req.headers["x-session-token"] && typeof req.headers["x-session-token"] === "string") {
       return req.headers["x-session-token"];
+    }
+    if (req.query && typeof req.query.sessionToken === "string") {
+      return req.query.sessionToken;
     }
     // Cookie check
     const cookieHeader = req.headers.cookie;
@@ -758,6 +789,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         updatedAt: Date.now()
       };
       activeSessions.set(token, sessionData);
+      saveStoredSessions(activeSessions);
 
       res.setHeader("Set-Cookie", `vidypath_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
       return res.json({
@@ -830,6 +862,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         updatedAt: Date.now()
       };
       activeSessions.set(token, sessionData);
+      saveStoredSessions(activeSessions);
 
       res.setHeader("Set-Cookie", `vidypath_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
       return res.json({
@@ -867,6 +900,7 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
       const token = extractSessionToken(req);
       if (token) {
         activeSessions.delete(token);
+        saveStoredSessions(activeSessions);
       }
       res.setHeader("Set-Cookie", `vidypath_session=; Path=/; HttpOnly; Max-Age=0`);
       return res.json({ success: true });

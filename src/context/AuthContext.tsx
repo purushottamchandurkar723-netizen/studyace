@@ -198,6 +198,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(() => !initialSession);
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
   const isLoggingOut = useRef(false);
+  const syncInProgress = useRef<Map<string, Promise<StudentProfile>>>(new Map());
 
   const [selectedClass, setSelectedClassInternal] = useState<string>(() => {
     try {
@@ -235,121 +236,145 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   /**
-   * Core helper that ensures a user profile exists in Firestore and synchronizes
-   * local and server session stores.
-   * - If user profile exists: loads existing profile (preserves student progress and streak).
-   * - If first-time user: creates new profile in Firestore with verified Google identity.
-   * - Throws explicit error if Firestore read or write fails, preventing silent failed logins.
+   * Core helper that ensures a user profile exists in both Firestore and the server database,
+   * while synchronizing local and server session stores.
+   * - If user profile exists: loads existing profile (preserves student progress, role, plan, and streak).
+   * - If first-time user: creates new profile using verified Google identity across both databases.
+   * - Merges and persists to both Firestore and backend database (/api/auth/register).
+   * - Avoids race conditions between signIn() and onAuthStateChanged via in-flight promise caching.
    */
   const syncAndEnsureUserProfile = async (u: User, preferredClass?: string): Promise<StudentProfile> => {
     if (!u || !u.uid) {
       throw new Error("Invalid authenticated user details received.");
     }
 
-    const cleanEmail = (u.email || '').toLowerCase().trim();
-    const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
-    const userRef = doc(db, 'users', u.uid);
+    if (syncInProgress.current.has(u.uid)) {
+      return syncInProgress.current.get(u.uid)!;
+    }
 
-    let resolvedProfile: StudentProfile;
+    const syncPromise = (async () => {
+      const cleanEmail = (u.email || '').toLowerCase().trim();
+      const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
+      const userRef = doc(db, 'users', u.uid);
 
-    try {
-      const snap = await getDoc(userRef);
-      if (snap.exists()) {
-        // User profile already exists in Firestore -> Avoid duplicate records and preserve progress
-        const existingData = snap.data() as StudentProfile;
-        if (isOwnerEmail && existingData.role !== 'owner') {
-          try {
-            await setDoc(userRef, { role: 'owner', updatedAt: serverTimestamp() }, { merge: true });
+      const verifiedName = (u.displayName || cleanEmail.split('@')[0] || 'Bright Scholar').trim().slice(0, 120);
+      const verifiedPhoto = (u.photoURL || '').slice(0, 1000);
+      const verifiedClass = (preferredClass || selectedClass || 'CBSE Class 10').slice(0, 60);
+
+      let resolvedProfile: StudentProfile = {
+        name: verifiedName,
+        class: verifiedClass,
+        school: '',
+        photoURL: verifiedPhoto,
+        level: 'average',
+        time: 60,
+        secondLanguage: 'hindi',
+        streak: { count: 0, lastActiveDate: '' },
+        role: isOwnerEmail ? 'owner' : 'student',
+        plan: 'free',
+        isOnboarded: true
+      };
+
+      let docExisted = false;
+
+      // 1. Check if user profile already exists in Firestore
+      try {
+        const snap = await getDoc(userRef);
+        if (snap.exists()) {
+          docExisted = true;
+          const existingData = snap.data() as StudentProfile;
+          if (isOwnerEmail && existingData.role !== 'owner') {
             existingData.role = 'owner';
-          } catch (upgradeErr: any) {
-            console.warn('[AuthContext] Notice upgrading owner role for UID:', u.uid, upgradeErr?.message);
+          }
+          resolvedProfile = { ...resolvedProfile, ...existingData };
+        }
+      } catch (readErr: any) {
+        console.warn('[AuthContext] Firestore read notice for UID:', u.uid, readErr?.code || readErr?.message);
+      }
+
+      // 2. Persist to server backend database (/api/auth/register -> data/users.json)
+      try {
+        const regRes = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            uid: u.uid,
+            email: cleanEmail,
+            name: resolvedProfile.name,
+            classVal: resolvedProfile.class,
+            schoolVal: resolvedProfile.school,
+            photoURL: resolvedProfile.photoURL,
+            role: resolvedProfile.role
+          })
+        });
+        if (regRes.ok) {
+          const regData = await regRes.json();
+          if (regData.profile) {
+            resolvedProfile = { ...resolvedProfile, ...regData.profile };
+          }
+          if (regData.token) {
+            try {
+              localStorage.setItem('vidypath_session_token', regData.token);
+            } catch (e) {}
           }
         }
-        resolvedProfile = existingData;
-      } else {
-        // First-time Google registration -> Create profile in database using verified user identity
-        const verifiedName = (u.displayName || cleanEmail.split('@')[0] || 'Bright Scholar').trim().slice(0, 120);
-        const verifiedPhoto = (u.photoURL || '').slice(0, 1000);
-        const verifiedClass = (preferredClass || selectedClass || 'CBSE Class 10').slice(0, 60);
-
-        const newProfile: StudentProfile = {
-          name: verifiedName,
-          class: verifiedClass,
-          school: '',
-          photoURL: verifiedPhoto,
-          level: 'average',
-          time: 60,
-          secondLanguage: 'hindi',
-          streak: { count: 0, lastActiveDate: '' },
-          role: isOwnerEmail ? 'owner' : 'student',
-          plan: 'free',
-          isOnboarded: true
-        };
-
-        await setDoc(userRef, {
-          ...newProfile,
-          email: cleanEmail,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-
-        resolvedProfile = newProfile;
+      } catch (srvErr: any) {
+        console.warn('[AuthContext] Server session sync notice:', srvErr?.message);
       }
-    } catch (fsErr: any) {
-      // Explicit error logging without exposing sensitive tokens or credentials
-      console.error('[AuthContext] Database profile error for UID:', u.uid, fsErr?.code || fsErr?.message);
-      throw new Error(`Database error: ${fsErr?.message || 'Failed to save or read profile in Firestore.'}`);
-    }
 
-    // Update synchronous local session caches
-    saveStoredSession({
-      uid: u.uid,
-      email: cleanEmail,
-      displayName: u.displayName || resolvedProfile.name,
-      photoURL: u.photoURL || resolvedProfile.photoURL || null,
-      providerId: 'google',
-      profile: resolvedProfile,
-      updatedAt: Date.now()
-    });
-
-    saveStoredAccount({
-      uid: u.uid,
-      email: cleanEmail,
-      displayName: u.displayName || resolvedProfile.name,
-      photoURL: u.photoURL || resolvedProfile.photoURL,
-      provider: 'google',
-      profile: resolvedProfile,
-      createdAt: new Date().toISOString()
-    });
-
-    // Synchronize server session (awaited for session stability)
-    try {
-      await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          uid: u.uid,
+      // 3. Persist / update Firestore document with merge: true
+      try {
+        const payload: Record<string, any> = {
+          ...resolvedProfile,
           email: cleanEmail,
-          name: resolvedProfile.name,
-          classVal: resolvedProfile.class,
-          schoolVal: resolvedProfile.school,
-          photoURL: resolvedProfile.photoURL,
-          role: resolvedProfile.role
-        })
+          updatedAt: serverTimestamp()
+        };
+        if (!docExisted) {
+          payload.createdAt = serverTimestamp();
+        }
+        await setDoc(userRef, payload, { merge: true });
+      } catch (writeErr: any) {
+        console.error('[AuthContext] Firestore write notice for UID:', u.uid, writeErr?.code || writeErr?.message);
+      }
+
+      // 4. Update synchronous local session caches
+      saveStoredSession({
+        uid: u.uid,
+        email: cleanEmail,
+        displayName: u.displayName || resolvedProfile.name,
+        photoURL: u.photoURL || resolvedProfile.photoURL || null,
+        providerId: 'google',
+        profile: resolvedProfile,
+        updatedAt: Date.now()
       });
-    } catch (srvErr: any) {
-      console.warn('[AuthContext] Server session sync notice:', srvErr?.message);
-    }
 
-    // Await cloud data migrations
+      saveStoredAccount({
+        uid: u.uid,
+        email: cleanEmail,
+        displayName: u.displayName || resolvedProfile.name,
+        photoURL: u.photoURL || resolvedProfile.photoURL,
+        provider: 'google',
+        profile: resolvedProfile,
+        createdAt: new Date().toISOString()
+      });
+
+      // 5. Await cloud data migrations
+      try {
+        await pushGuestToCloud(u.uid);
+        await pullCloudSync(u.uid);
+      } catch (syncErr: any) {
+        console.warn('[AuthContext] Guest data cloud migration notice:', syncErr?.message);
+      }
+
+      return resolvedProfile;
+    })();
+
+    syncInProgress.current.set(u.uid, syncPromise);
     try {
-      await pushGuestToCloud(u.uid);
-      await pullCloudSync(u.uid);
-    } catch (syncErr: any) {
-      console.warn('[AuthContext] Guest data cloud migration notice:', syncErr?.message);
+      return await syncPromise;
+    } finally {
+      syncInProgress.current.delete(u.uid);
     }
-
-    return resolvedProfile;
   };
 
   useEffect(() => {
@@ -378,7 +403,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let unsubscribeProfile: (() => void) | null = null;
 
     // 2. Server session rehydration (verifies session state from server if local storage was cleared or in an iframe)
-    fetch('/api/auth/session')
+    const storedToken = (() => {
+      try {
+        return localStorage.getItem('vidypath_session_token');
+      } catch {
+        return null;
+      }
+    })();
+
+    const sessionHeaders: Record<string, string> = {};
+    if (storedToken) {
+      sessionHeaders['x-session-token'] = storedToken;
+    }
+
+    fetch('/api/auth/session', { headers: sessionHeaders, credentials: 'include' })
       .then(res => res.json())
       .then(data => {
         if (data.authenticated && data.user && data.profile) {

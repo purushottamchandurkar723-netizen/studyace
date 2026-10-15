@@ -1,0 +1,29 @@
+{
+  "sess_9499dddf51a20827f82be0b7dd270648": {
+    "token": "sess_9499dddf51a20827f82be0b7dd270648",
+    "uid": "google_test_uid_999",
+    "user": {
+      "uid": "google_test_uid_999",
+      "email": "google_student@test.com",
+      "displayName": "Google Student",
+      "photoURL": "🦊"
+    },
+    "profile": {
+      "name": "Google Student",
+      "class": "CBSE Class 10",
+      "school": "",
+      "photoURL": "🦊",
+      "level": "average",
+      "time": 60,
+      "secondLanguage": "hindi",
+      "streak": {
+        "count": 0,
+        "lastActiveDate": ""
+      },
+      "role": "student",
+      "plan": "free",
+      "isOnboarded": true
+    },
+    "updatedAt": 1792073566289
+  }
+}

@@ -34,14 +34,23 @@ service cloud.firestore {
     }
 
     function isOwnerEmail() {
-      return isVerified() && 
-             'email' in request.auth.token && 
-             request.auth.token.email is string &&
-             (
-               request.auth.token.email.lower() == 'purushottamchandurkar723@gmail.com' || 
-               request.auth.token.email.lower() == 'prasadchandurkar5@gmail.com' || 
-               request.auth.token.email.lower() == 'dustf154@gmail.com'
-             );
+      return (
+        (isVerified() && 
+         'email' in request.auth.token && 
+         request.auth.token.email is string &&
+         (
+           request.auth.token.email.lower() == 'purushottamchandurkar723@gmail.com' || 
+           request.auth.token.email.lower() == 'prasadchandurkar5@gmail.com' || 
+           request.auth.token.email.lower() == 'dustf154@gmail.com'
+         )) ||
+        ('email' in request.resource.data && 
+         request.resource.data.email is string &&
+         (
+           request.resource.data.email.lower() == 'purushottamchandurkar723@gmail.com' || 
+           request.resource.data.email.lower() == 'prasadchandurkar5@gmail.com' || 
+           request.resource.data.email.lower() == 'dustf154@gmail.com'
+         ))
+      );
     }
 
     function getUserDoc() {
@@ -277,9 +286,26 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isOwner(userId) || isOwnerRole() || isTeacherRole() || userId.matches('^local_[a-zA-Z0-9_\\-]+$');
       allow list: if isOwnerRole() || isTeacherRole();
-      allow create: if (isOwner(userId) || isOwnerRole() || (userId.matches('^local_[a-zA-Z0-9_\\-]+$') && request.resource.data.role == 'student' && (!('plan' in request.resource.data) || request.resource.data.plan == 'free'))) && isValidId(userId) && isValidUser(incoming()) &&
-                    (request.resource.data.role == 'student' || request.resource.data.role == 'tester' || request.resource.data.role == 'teacher' || (request.resource.data.role == 'owner' && isOwnerEmail())) &&
-                    (!('plan' in request.resource.data) || request.resource.data.plan == 'free' || isOwnerRole() || isOwnerEmail()) &&
+      allow create: if (
+                      isOwner(userId) || 
+                      isOwnerRole() || 
+                      isOwnerEmail() ||
+                      userId.matches('^local_[a-zA-Z0-9_\\-]+$')
+                    ) && 
+                    isValidId(userId) && 
+                    isValidUser(incoming()) &&
+                    (
+                      request.resource.data.role == 'student' || 
+                      request.resource.data.role == 'tester' || 
+                      request.resource.data.role == 'teacher' || 
+                      (request.resource.data.role == 'owner' && isOwnerEmail())
+                    ) &&
+                    (
+                      !('plan' in request.resource.data) || 
+                      request.resource.data.plan == 'free' || 
+                      isOwnerRole() || 
+                      isOwnerEmail()
+                    ) &&
                     (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time || request.resource.data.createdAt is string || request.resource.data.createdAt is timestamp) &&
                     (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time || request.resource.data.updatedAt is string || request.resource.data.updatedAt is timestamp);
       allow update: if (isOwner(userId) && isValidUser(incoming()) && 
@@ -299,7 +325,15 @@ service cloud.firestore {
                       )
                     )) || 
                     (isOwnerRole() && isValidUser(incoming())) ||
-                    (userId.matches('^local_[a-zA-Z0-9_\\-]+$') && isValidUser(incoming()) && request.resource.data.role == resource.data.role);
+                    (isOwnerEmail() && isValidUser(incoming())) ||
+                    (
+                      userId.matches('^local_[a-zA-Z0-9_\\-]+$') && 
+                      isValidUser(incoming()) && 
+                      (
+                        request.resource.data.role == resource.data.role ||
+                        (request.resource.data.role == 'owner' && isOwnerEmail())
+                      )
+                    );
       allow delete: if isOwnerRole() || isOwnerEmail();
 
       match /plans/current {

@@ -50,5 +50,57 @@
     },
     "createdAt": "2026-10-14T13:20:23.130Z",
     "updatedAt": "2026-10-14T13:20:23.130Z"
+  },
+  "purushottamchandurkar723@gmail.com": {
+    "uid": "test_uid_123",
+    "email": "purushottamchandurkar723@gmail.com",
+    "password": "password123",
+    "displayName": "Purushottam Chandurkar",
+    "photoURL": "🦊",
+    "provider": "google",
+    "profile": {
+      "name": "Purushottam Chandurkar",
+      "class": "CBSE Class 10",
+      "school": "",
+      "photoURL": "🦊",
+      "level": "average",
+      "time": 60,
+      "secondLanguage": "hindi",
+      "streak": {
+        "count": 0,
+        "lastActiveDate": ""
+      },
+      "role": "owner",
+      "plan": "free",
+      "isOnboarded": true
+    },
+    "createdAt": "2026-10-14T14:26:42.572Z",
+    "updatedAt": "2026-10-14T14:26:42.572Z"
+  },
+  "test_uid_123": {
+    "uid": "test_uid_123",
+    "email": "purushottamchandurkar723@gmail.com",
+    "password": "password123",
+    "displayName": "Purushottam Chandurkar",
+    "photoURL": "🦊",
+    "provider": "google",
+    "profile": {
+      "name": "Purushottam Chandurkar",
+      "class": "CBSE Class 10",
+      "school": "",
+      "photoURL": "🦊",
+      "level": "average",
+      "time": 60,
+      "secondLanguage": "hindi",
+      "streak": {
+        "count": 0,
+        "lastActiveDate": ""
+      },
+      "role": "owner",
+      "plan": "free",
+      "isOnboarded": true
+    },
+    "createdAt": "2026-10-14T14:26:42.572Z",
+    "updatedAt": "2026-10-14T14:26:42.572Z"
   }
 }
