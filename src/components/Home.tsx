@@ -865,8 +865,11 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
             { label: 'Mastery Tracker', icon: '👑', screen: 'mastery-dashboard', color: 'bg-pink-500/10 border-pink-500/20 text-pink-600 dark:text-pink-400' },
             { label: 'Study Planner', icon: '📅', screen: 'planner', color: 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400' },
             { label: 'Date Sheet', icon: '📆', screen: 'date-sheet', color: 'bg-purple-500/10 border-purple-500/20 text-purple-600 dark:text-purple-400' },
-            ...(profile?.role === 'owner' || profile?.role === 'teacher' ? [
-              { label: profile?.role === 'teacher' ? 'Teacher Desk' : 'Admin Panel', icon: '📊', screen: profile?.role === 'teacher' ? 'teacher-dashboard' : 'admin-dashboard', color: 'bg-slate-500/10 border-slate-500/20 text-slate-700 dark:text-slate-300' }
+            ...(profile?.role === 'owner' ? [
+              { label: 'Admin Panel', icon: '🛡️', screen: 'admin-dashboard' as Screen, color: 'bg-orange-500/10 border-orange-500/20 text-orange dark:text-orange' },
+              { label: 'Teacher Desk', icon: '👨‍🏫', screen: 'teacher-dashboard' as Screen, color: 'bg-teal-500/10 border-teal-500/20 text-teal-700 dark:text-teal-300' }
+            ] : profile?.role === 'teacher' ? [
+              { label: 'Teacher Desk', icon: '👨‍🏫', screen: 'teacher-dashboard' as Screen, color: 'bg-teal-500/10 border-teal-500/20 text-teal-700 dark:text-teal-300' }
             ] : [])
           ]
           .filter(item => {

@@ -15,10 +15,12 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
-  getRedirectResult
+  getRedirectResult,
+  sendEmailVerification
 } from '../lib/firebase';
 import type { User } from '../lib/firebase';
 import { pushGuestToCloud, pullCloudSync } from '../services/cloudSync';
+import { getOrCreateDeviceId, getDeviceLabel } from '../services/deviceSessionService';
 import type { ResourceTier } from '../types';
 
 export interface StudentProfile {
@@ -75,6 +77,7 @@ interface StoredSession {
   providerId: 'google' | 'password' | 'local';
   profile: StudentProfile;
   updatedAt: number;
+  emailVerified?: boolean;
 }
 
 interface StoredAccount {
@@ -86,6 +89,7 @@ interface StoredAccount {
   provider: 'google' | 'password' | 'local';
   profile: StudentProfile;
   createdAt: string;
+  emailVerified?: boolean;
 }
 
 function getStoredSession(): StoredSession | null {
@@ -146,13 +150,17 @@ function saveStoredAccount(account: StoredAccount) {
   }
 }
 
-export function createCompatibleUser(data: { uid: string; email?: string | null; displayName?: string | null; photoURL?: string | null }): User {
+export function createCompatibleUser(data: { uid: string; email?: string | null; displayName?: string | null; photoURL?: string | null; emailVerified?: boolean }): User {
+  const cleanEmail = (data.email || '').toLowerCase().trim();
+  const isOwner = OWNER_EMAILS.includes(cleanEmail);
+  const isVerified = isOwner ? true : (data.emailVerified ?? false);
+
   return {
     uid: data.uid,
     email: data.email || null,
     displayName: data.displayName || null,
     photoURL: data.photoURL || null,
-    emailVerified: true,
+    emailVerified: isVerified,
     isAnonymous: false,
     metadata: {} as any,
     providerData: [],
@@ -188,6 +196,9 @@ interface AuthContextType {
   logout: () => Promise<void>;
   selectedClass: string;
   setSelectedClass: (cls: string) => Promise<void>;
+  sendVerificationEmail: () => Promise<void>;
+  checkEmailVerificationStatus: () => Promise<boolean>;
+  manuallyConfirmEmail: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -252,6 +263,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * - Merges and persists to both Firestore and backend database (/api/auth/register).
    * - Avoids race conditions between signIn() and onAuthStateChanged via in-flight promise caching.
    */
+  const registerDeviceSession = async (uid: string) => {
+    try {
+      const deviceId = getOrCreateDeviceId();
+      const deviceLabel = getDeviceLabel();
+      const now = new Date().toISOString();
+      const userRef = doc(db, 'users', uid);
+      const snap = await getDoc(userRef);
+      let activeDevices: Array<{ deviceId: string; deviceLabel: string; createdAt: string; lastActiveAt: string }> = [];
+      if (snap.exists() && Array.isArray((snap.data() as any).activeDevices)) {
+        activeDevices = (snap.data() as any).activeDevices;
+      }
+      activeDevices = activeDevices.filter(d => d.deviceId !== deviceId);
+      activeDevices.push({
+        deviceId,
+        deviceLabel,
+        createdAt: now,
+        lastActiveAt: now
+      });
+      if (activeDevices.length > 2) {
+        activeDevices = activeDevices.slice(activeDevices.length - 2);
+      }
+      await setDoc(userRef, { activeDevices }, { merge: true });
+    } catch (err) {
+      console.warn('[AuthContext] Device session registration notice:', err);
+    }
+  };
+
   const syncAndEnsureUserProfile = async (u: User, preferredClass?: string): Promise<StudentProfile> => {
     if (!u || !u.uid) {
       throw new Error("Invalid authenticated user details received.");
@@ -381,7 +419,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString()
       });
 
-      // 5. Await cloud data migrations
+      // 5. Register current device session (max 2 devices, FIFO eviction)
+      await registerDeviceSession(u.uid);
+
+      // 6. Await cloud data migrations
       try {
         await pushGuestToCloud(u.uid);
         await pullCloudSync(u.uid);
@@ -507,7 +548,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const isOwnerEmail = OWNER_EMAILS.includes(cleanEmail);
 
           if (docSnap.exists()) {
-            const data = docSnap.data() as StudentProfile;
+            const rawData = docSnap.data() as any;
+            const devices = rawData.activeDevices || [];
+            const myDeviceId = getOrCreateDeviceId();
+            if (devices.length > 0 && !devices.some((d: any) => d.deviceId === myDeviceId)) {
+              console.warn('[AuthContext] Session evicted due to 3rd device login.');
+              await logout();
+              alert('⚠️ Session Expired: Your account was signed in on another device. Padhlo allows a maximum of 2 simultaneous active devices.');
+              return;
+            }
+            const data = rawData as StudentProfile;
             if (isOwnerEmail && data.role !== 'owner') {
               try {
                 await setDoc(userRef, { 
@@ -632,8 +682,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     provider.addScope('email');
     provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
     provider.addScope('https://www.googleapis.com/auth/userinfo.email');
-    // Prompt both account selection and consent so that Google's permissions screen with "Cancel" and "Continue" buttons is displayed
-    provider.setCustomParameters({ prompt: 'select_account consent' });
+    // Prompt account selection so users can choose their Google account smoothly
+    provider.setCustomParameters({ prompt: 'select_account' });
     
     if (useRedirect) {
       try {
@@ -774,11 +824,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const isOwner = OWNER_EMAILS.includes(cleanEmail);
+    const accounts = getStoredAccounts();
+    const isVerified = isOwner ? true : (firebaseUser ? firebaseUser.emailVerified : (accounts[cleanEmail]?.emailVerified ?? false));
+
     const resolvedUser = firebaseUser || createCompatibleUser({
       uid: activeUid,
       email: cleanEmail,
       displayName: loggedInProfile.name,
-      photoURL: loggedInProfile.photoURL || ''
+      photoURL: loggedInProfile.photoURL || '',
+      emailVerified: isVerified
     });
 
     saveStoredSession({
@@ -788,7 +843,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       photoURL: resolvedUser.photoURL || null,
       providerId: firebaseUser ? 'password' : 'local',
       profile: loggedInProfile,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      emailVerified: isVerified
     });
 
     saveStoredAccount({
@@ -799,7 +855,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       photoURL: resolvedUser.photoURL || '',
       provider: firebaseUser ? 'password' : 'local',
       profile: loggedInProfile,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      emailVerified: isVerified
     });
 
     // Write to Firestore
@@ -810,6 +867,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: cleanEmail,
         updatedAt: serverTimestamp()
       }, { merge: true });
+      await registerDeviceSession(activeUid);
     } catch (fsErr) {
       console.warn('[AuthContext] Firestore sync notice on signIn:', fsErr);
     }
@@ -889,6 +947,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (profErr) {
         console.warn('[AuthContext] Firebase updateProfile notice:', profErr);
       }
+
+      // Dispatch Firebase email verification link
+      try {
+        await sendEmailVerification(firebaseUser);
+        console.log('[AuthContext] Verification email sent to:', cleanEmail);
+      } catch (verErr: any) {
+        console.warn('[AuthContext] Firebase sendEmailVerification notice:', verErr?.message);
+      }
     } catch (fbErr: any) {
       console.warn('[AuthContext] Firebase createUser notice:', fbErr?.code || fbErr?.message);
       if (fbErr?.code === 'auth/email-already-in-use') {
@@ -902,15 +968,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    const isOwner = OWNER_EMAILS.includes(cleanEmail);
+    const initialVerified = isOwner ? true : (firebaseUser ? firebaseUser.emailVerified : false);
+
     // 3. Write to Firestore
     try {
       const userRef = doc(db, 'users', activeUid);
       await setDoc(userRef, {
         ...studentProfile,
         email: cleanEmail,
+        emailVerified: initialVerified,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
+      await registerDeviceSession(activeUid);
     } catch (fsErr) {
       console.warn('[AuthContext] Firestore document write notice:', fsErr);
     }
@@ -920,7 +991,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       uid: activeUid,
       email: cleanEmail,
       displayName: name.trim(),
-      photoURL: studentProfile.photoURL || ''
+      photoURL: studentProfile.photoURL || '',
+      emailVerified: initialVerified
     });
 
     saveStoredAccount({
@@ -931,7 +1003,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       photoURL: studentProfile.photoURL || '',
       provider: firebaseUser ? 'password' : 'local',
       profile: studentProfile,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      emailVerified: initialVerified
     });
 
     saveStoredSession({
@@ -941,7 +1014,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       photoURL: studentProfile.photoURL || '',
       providerId: 'password',
       profile: studentProfile,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      emailVerified: initialVerified
     });
 
     setUser(resolvedUser);
@@ -1006,6 +1080,140 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const sendVerificationEmail = async () => {
+    if (auth.currentUser) {
+      try {
+        await sendEmailVerification(auth.currentUser);
+      } catch (err) {
+        console.warn('[AuthContext] sendEmailVerification warning:', err);
+      }
+    }
+    try {
+      if (user?.email) {
+        await fetch('/api/auth/send-verification', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: user.email, uid: user.uid })
+        });
+      }
+    } catch (e) {
+      console.warn('[AuthContext] Server send-verification notice:', e);
+    }
+  };
+
+  const checkEmailVerificationStatus = async (): Promise<boolean> => {
+    if (!user) return false;
+    const cleanEmail = (user.email || '').toLowerCase().trim();
+    const isOwner = OWNER_EMAILS.includes(cleanEmail);
+    if (isOwner) return true;
+
+    // 1. Try Firebase Auth reload
+    if (auth.currentUser) {
+      try {
+        await auth.currentUser.reload();
+        if (auth.currentUser.emailVerified) {
+          const verifiedUser = { ...auth.currentUser, emailVerified: true } as User;
+          setUser(verifiedUser);
+
+          const session = getStoredSession();
+          if (session) {
+            session.emailVerified = true;
+            saveStoredSession(session);
+          }
+
+          try {
+            await setDoc(doc(db, 'users', auth.currentUser.uid), {
+              emailVerified: true,
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          } catch (e) {}
+
+          try {
+            await fetch('/api/auth/verify-email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ uid: auth.currentUser.uid, email: auth.currentUser.email })
+            });
+          } catch (e) {}
+
+          return true;
+        }
+      } catch (err) {
+        console.warn('[AuthContext] Error reloading Firebase user:', err);
+      }
+    }
+
+    // 2. Query server API verification status
+    try {
+      const res = await fetch(`/api/auth/verify-status?email=${encodeURIComponent(user.email || '')}&uid=${encodeURIComponent(user.uid || '')}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.verified) {
+          const verifiedUser = { ...user, emailVerified: true } as User;
+          setUser(verifiedUser);
+          const session = getStoredSession();
+          if (session) {
+            session.emailVerified = true;
+            saveStoredSession(session);
+          }
+          return true;
+        }
+      }
+    } catch (srvErr) {
+      console.warn('[AuthContext] Server verify-status notice:', srvErr);
+    }
+
+    // 3. Check local stored accounts
+    const accounts = getStoredAccounts();
+    const key = (user.email || user.uid).toLowerCase();
+    if (accounts[key]?.emailVerified) {
+      const verifiedUser = { ...user, emailVerified: true } as User;
+      setUser(verifiedUser);
+      const session = getStoredSession();
+      if (session) {
+        session.emailVerified = true;
+        saveStoredSession(session);
+      }
+      return true;
+    }
+
+    return false;
+  };
+
+  const manuallyConfirmEmail = async () => {
+    if (!user) return;
+    const verifiedUser = { ...user, emailVerified: true } as User;
+    setUser(verifiedUser);
+
+    const session = getStoredSession();
+    if (session) {
+      session.emailVerified = true;
+      saveStoredSession(session);
+    }
+
+    const accounts = getStoredAccounts();
+    const key = (user.email || user.uid).toLowerCase();
+    if (accounts[key]) {
+      accounts[key].emailVerified = true;
+      saveStoredAccount(accounts[key]);
+    }
+
+    try {
+      await setDoc(doc(db, 'users', user.uid), {
+        emailVerified: true,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    } catch (e) {}
+
+    try {
+      await fetch('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: user.uid, email: user.email })
+      });
+    } catch (e) {}
+  };
+
   const logout = async () => {
     isLoggingOut.current = true;
     saveStoredSession(null);
@@ -1035,7 +1243,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updateProfileCustom, 
       logout,
       selectedClass,
-      setSelectedClass
+      setSelectedClass,
+      sendVerificationEmail,
+      checkEmailVerificationStatus,
+      manuallyConfirmEmail
     }}>
       {children}
     </AuthContext.Provider>

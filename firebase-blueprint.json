@@ -116,6 +116,10 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether the user has confirmed their email address"
         }
       },
       "required": [

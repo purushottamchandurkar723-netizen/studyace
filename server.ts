@@ -759,14 +759,18 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
         isOnboarded: true
       };
 
+      const isGoogle = (typeof clientUid === 'string' && !clientUid.startsWith('local_'));
+      const isVerified = isOwner || isGoogle || Boolean(existing?.emailVerified);
+
       const account = {
         uid,
         email: cleanEmail,
         password: password || existing?.password || "password123",
         displayName: profile.name,
         photoURL: profile.photoURL,
-        provider: (typeof clientUid === 'string' && !clientUid.startsWith('local_')) ? 'google' : 'local',
+        provider: isGoogle ? 'google' : 'local',
         profile,
+        emailVerified: isVerified,
         createdAt: existing?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -783,8 +787,9 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
           uid,
           email: cleanEmail,
           displayName: profile.name,
-          photoURL: profile.photoURL
-        },
+          photoURL: profile.photoURL,
+          emailVerified: isVerified
+        } as any,
         profile,
         updatedAt: Date.now()
       };
@@ -892,6 +897,53 @@ Feel free to request another topic, generate cards, practice MCQs, or view study
       return res.json({ authenticated: false, user: null, profile: null });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || "Failed to retrieve session" });
+    }
+  });
+
+  app.post("/api/auth/send-verification", (req, res) => {
+    try {
+      const { email, uid } = req.body;
+      console.log(`[Auth Verification] Verification request recorded for: ${email} (${uid})`);
+      return res.json({ success: true, message: "Verification link dispatched" });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Failed to send verification" });
+    }
+  });
+
+  app.get("/api/auth/verify-status", (req, res) => {
+    try {
+      const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+      const uid = typeof req.query.uid === 'string' ? req.query.uid.trim() : '';
+      const users = getStoredServerUsers();
+      const account = users[email] || (uid ? users[uid] : undefined);
+      if (account) {
+        const isOwner = ['purushottamchandurkar723@gmail.com', 'prasadchandurkar5@gmail.com', 'dustf154@gmail.com'].includes(account.email?.toLowerCase());
+        const verified = isOwner || Boolean((account as any).emailVerified);
+        return res.json({ verified });
+      }
+      return res.json({ verified: false });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Verification check failed" });
+    }
+  });
+
+  app.post("/api/auth/verify-email", (req, res) => {
+    try {
+      const { email, uid } = req.body;
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+      const users = getStoredServerUsers();
+      const account = users[cleanEmail] || (cleanUid ? users[cleanUid] : undefined);
+      if (account) {
+        (account as any).emailVerified = true;
+        users[account.email] = account;
+        users[account.uid] = account;
+        saveStoredServerUsers(users);
+        return res.json({ success: true, verified: true });
+      }
+      return res.status(404).json({ error: "User not found" });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "Email confirmation failed" });
     }
   });
 

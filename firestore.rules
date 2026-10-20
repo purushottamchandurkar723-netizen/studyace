@@ -88,6 +88,7 @@ service cloud.firestore {
              (!('billingCycle' in data) || (data['billingCycle'] is string && data['billingCycle'] in ['monthly', 'quarterly', 'annual'])) &&
              (!('planExpiresAt' in data) || data['planExpiresAt'] is string) &&
              (!('isOnboarded' in data) || data['isOnboarded'] is bool) &&
+             (!('emailVerified' in data) || data['emailVerified'] is bool) &&
              (!('batchId' in data) || (data['batchId'] is string && data['batchId'].size() <= 128)) &&
              (!('batchName' in data) || (data['batchName'] is string && data['batchName'].size() <= 200)) &&
              (!('batchTier' in data) || (data['batchTier'] is string && data['batchTier'] in ['basic', 'standard', 'advanced'])) &&

@@ -1,6 +1,6 @@
 {
-  "summary": "Plan to remove 'Continue with Google' and make Email and Password the exclusive authentication method across StudyAce.",
-  "updatedAt": "2026-10-15T14:25:49.160090720Z",
+  "summary": "Implementation plan for mandatory account creation, sequential class selection onboarding, and multi-device session concurrency limit (max 2 devices with FIFO eviction).",
+  "updatedAt": "2026-10-20T07:00:42.025020985Z",
   "requestFeedback": true,
   "userFacing": true
 }

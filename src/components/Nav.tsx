@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Screen } from '../App';
-import { Sun, Moon, BarChart2, BookOpen, PenTool, LayoutGrid, Calendar, FileText, CheckCircle2, FlaskConical, User, LogOut, LogIn, Cloud, CloudOff, ClipboardList, Trophy, Lightbulb, Award, ShieldCheck, FolderOpen, Bell } from 'lucide-react';
+import { Sun, Moon, BarChart2, BookOpen, PenTool, LayoutGrid, Calendar, FileText, CheckCircle2, FlaskConical, User, LogOut, LogIn, Cloud, CloudOff, ClipboardList, Trophy, Lightbulb, Award, ShieldCheck, GraduationCap, FolderOpen, Bell } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { cn } from '../lib/utils';
@@ -45,6 +45,10 @@ export default function Nav({ theme, toggleTheme, navigateTo, unreadNotification
             { id: 'mistake-book' as Screen, label: 'Mistakes', icon: ClipboardList },
             ...(profile?.role === 'owner' 
               ? [{ id: 'admin-dashboard' as Screen, label: 'Admin Hub', icon: ShieldCheck }]
+              : []
+            ),
+            ...(profile?.role === 'teacher' || profile?.role === 'owner'
+              ? [{ id: 'teacher-dashboard' as Screen, label: 'Teacher Desk', icon: GraduationCap }]
               : []
             ),
           ].map((item) => (

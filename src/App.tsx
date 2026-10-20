@@ -49,7 +49,9 @@ import DailyDPP from './components/DailyDPP';
 import NotificationPanel from './components/NotificationPanel';
 import { subscribeToNotifications } from './services/notificationService';
 import { AppNotification } from './types';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import EmailVerificationGate from './components/EmailVerificationGate';
+import ClassOnboardingGate from './components/ClassOnboardingGate';
+import { AuthProvider, useAuth, OWNER_EMAILS } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { VersionProvider } from './context/VersionContext';
 import { trackVisit } from './services/analytics';
@@ -81,7 +83,7 @@ export type Screen =
   | 'dpp';
 
 function AppInner() {
-  const { user, profile, loading, isAuthModalOpen, setAuthModalOpen, selectedClass, setSelectedClass, updateProfileCustom } = useAuth();
+  const { user, profile, loading, isAuthModalOpen, setAuthModalOpen, selectedClass, setSelectedClass, updateProfileCustom, logout } = useAuth();
   const { settings, loading: settingsLoading } = useSettings();
   const [screen, setScreen] = useState<Screen>(() => {
     try {
@@ -166,6 +168,42 @@ function AppInner() {
 
   if (profile?.role === 'tester') {
     return <TesterDashboard />;
+  }
+
+  // Mandatory Account Creation / Login Gate for first-time / unauthenticated users
+  if (!user) {
+    return (
+      <div className="min-h-screen w-full bg-bg text-ink flex items-center justify-center p-4 m-auto">
+        <AuthModal onClose={() => {}} isMandatory={true} />
+      </div>
+    );
+  }
+
+  // Prevent unverified students from accessing dashboard until email is confirmed
+  const cleanEmail = (user?.email || '').toLowerCase().trim();
+  const isOwner = OWNER_EMAILS.includes(cleanEmail);
+  const isEmailVerified = isOwner || (user ? Boolean(user.emailVerified) : true);
+
+  if (user && !isEmailVerified) {
+    return (
+      <EmailVerificationGate 
+        theme={theme}
+        toggleTheme={toggleTheme}
+        user={user}
+        onSignOut={logout}
+        showToast={showToast}
+      />
+    );
+  }
+
+  // Mandatory Class Selection Onboarding Gate for new accounts
+  if (user && isEmailVerified && (!profile || !profile.isOnboarded || !profile.class)) {
+    return (
+      <ClassOnboardingGate 
+        onComplete={() => navigateTo('home')}
+        showToast={showToast}
+      />
+    );
   }
 
   return (
