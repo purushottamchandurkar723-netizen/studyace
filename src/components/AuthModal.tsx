@@ -118,11 +118,15 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
 
   return (
     <div 
-      className="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn"
+      className={cn(
+        "z-100 flex justify-center items-center p-4 animate-fadeIn",
+        isMandatory ? "min-h-[100dvh] w-full bg-bg text-ink" : "fixed inset-0 bg-black/60 backdrop-blur-sm"
+      )}
       onClick={() => { if (!isMandatory) onClose(); }}
     >
       <div 
-        className="bg-surface max-w-[480px] w-full rounded-[36px] border border-border p-6 shadow-2xl relative overflow-y-auto max-h-[90vh] text-center space-y-6 animate-scaleIn"
+        className="bg-surface rounded-[36px] border border-border p-6 shadow-2xl relative overflow-y-auto text-center space-y-6 animate-scaleIn"
+        style={{ height: '601px', width: '481px', maxWidth: '100%' }}
         onClick={(e) => e.stopPropagation()}
       >
         

@@ -172,11 +172,7 @@ function AppInner() {
 
   // Mandatory Account Creation / Login Gate for first-time / unauthenticated users
   if (!user) {
-    return (
-      <div className="min-h-screen w-full bg-bg text-ink flex items-center justify-center p-4 m-auto">
-        <AuthModal onClose={() => {}} isMandatory={true} />
-      </div>
-    );
+    return <AuthModal onClose={() => {}} isMandatory={true} />;
   }
 
   // Prevent unverified students from accessing dashboard until email is confirmed
