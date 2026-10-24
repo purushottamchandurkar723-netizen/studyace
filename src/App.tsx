@@ -49,7 +49,6 @@ import DailyDPP from './components/DailyDPP';
 import NotificationPanel from './components/NotificationPanel';
 import { subscribeToNotifications } from './services/notificationService';
 import { AppNotification } from './types';
-import EmailVerificationGate from './components/EmailVerificationGate';
 import ClassOnboardingGate from './components/ClassOnboardingGate';
 import { AuthProvider, useAuth, OWNER_EMAILS } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
@@ -175,25 +174,8 @@ function AppInner() {
     return <AuthModal onClose={() => {}} isMandatory={true} />;
   }
 
-  // Prevent unverified students from accessing dashboard until email is confirmed
-  const cleanEmail = (user?.email || '').toLowerCase().trim();
-  const isOwner = OWNER_EMAILS.includes(cleanEmail);
-  const isEmailVerified = isOwner || (user ? Boolean(user.emailVerified) : true);
-
-  if (user && !isEmailVerified) {
-    return (
-      <EmailVerificationGate 
-        theme={theme}
-        toggleTheme={toggleTheme}
-        user={user}
-        onSignOut={logout}
-        showToast={showToast}
-      />
-    );
-  }
-
   // Mandatory Class Selection Onboarding Gate for new accounts
-  if (user && isEmailVerified && (!profile || !profile.isOnboarded || !profile.class)) {
+  if (user && (!profile || !profile.isOnboarded || !profile.class)) {
     return (
       <ClassOnboardingGate 
         onComplete={() => navigateTo('home')}
