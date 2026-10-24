@@ -295,6 +295,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error("Invalid authenticated user details received.");
     }
 
+    console.log('[AuthContext Trace] syncAndEnsureUserProfile started for UID:', u.uid, 'Email:', u.email, 'Provider:', u.providerData?.[0]?.providerId || 'google');
+
     if (syncInProgress.current.has(u.uid)) {
       return syncInProgress.current.get(u.uid)!;
     }
@@ -326,14 +328,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // 1. Check if user profile already exists in Firestore
       try {
+        console.log('[AuthContext Trace] Firestore profile checked for UID:', u.uid);
         const snap = await getDoc(userRef);
         if (snap.exists()) {
           docExisted = true;
           const existingData = snap.data() as StudentProfile;
+          console.log('[AuthContext Trace] Existing profile loaded from Firestore for UID:', u.uid);
           if (isOwnerEmail && existingData.role !== 'owner') {
             existingData.role = 'owner';
           }
-          // Enrich profile if photo or name were missing in existing doc
           if (!existingData.photoURL && verifiedPhoto) {
             existingData.photoURL = verifiedPhoto;
           }
@@ -341,12 +344,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             existingData.name = verifiedName;
           }
           resolvedProfile = { ...resolvedProfile, ...existingData };
+        } else {
+          console.log('[AuthContext Trace] New profile created (no existing Firestore document) for UID:', u.uid);
         }
       } catch (readErr: any) {
-        console.warn('[AuthContext] Firestore read notice for UID:', u.uid, readErr?.code || readErr?.message);
+        console.error('[AuthContext] Firestore read error for UID:', u.uid, readErr?.code || readErr?.message, readErr);
+        throw readErr;
       }
 
-      // 2. Persist to server backend database (/api/auth/register -> data/users.json)
+      // 2. Persist to server backend database (/api/auth/register)
       try {
         const regRes = await fetch('/api/auth/register', {
           method: 'POST',
@@ -363,6 +369,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         if (regRes.ok) {
           const regData = await regRes.json();
+          console.log('[AuthContext Trace] Backend synchronization succeeded for UID:', u.uid);
           if (regData.profile) {
             resolvedProfile = { ...resolvedProfile, ...regData.profile };
           }
@@ -371,9 +378,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.setItem('vidypath_session_token', regData.token);
             } catch (e) {}
           }
+        } else {
+          console.warn('[AuthContext Trace] Backend synchronization failed with status:', regRes.status);
         }
       } catch (srvErr: any) {
-        console.warn('[AuthContext] Server session sync notice:', srvErr?.message);
+        console.warn('[AuthContext Trace] Backend synchronization failed with error:', srvErr?.message);
       }
 
       // 3. Persist / update Firestore document with merge: true
@@ -386,7 +395,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!docExisted) {
           rawPayload.createdAt = serverTimestamp();
         }
-        // Remove undefined keys to prevent Firestore write rejection
         const cleanPayload: Record<string, any> = {};
         for (const [key, value] of Object.entries(rawPayload)) {
           if (value !== undefined) {
@@ -394,8 +402,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
         await setDoc(userRef, cleanPayload, { merge: true });
+        console.log('[AuthContext Trace] Firestore document saved successfully for UID:', u.uid);
       } catch (writeErr: any) {
-        console.error('[AuthContext] Firestore write notice for UID:', u.uid, writeErr?.code || writeErr?.message);
+        console.error('[AuthContext] Firestore write error for UID:', u.uid, writeErr?.code || writeErr?.message, writeErr);
+        throw writeErr;
       }
 
       // 4. Update synchronous local session caches
@@ -419,7 +429,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString()
       });
 
-      // 5. Register current device session (max 2 devices, FIFO eviction)
+      // 5. Register current device session
       await registerDeviceSession(u.uid);
 
       // 6. Await cloud data migrations
@@ -430,6 +440,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.warn('[AuthContext] Guest data cloud migration notice:', syncErr?.message);
       }
 
+      console.log('[AuthContext Trace] Final authentication state established for UID:', u.uid);
       return resolvedProfile;
     })();
 
@@ -681,16 +692,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     provider.addScope('openid');
     provider.addScope('profile');
     provider.addScope('email');
-    provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
-    provider.addScope('https://www.googleapis.com/auth/userinfo.email');
     provider.setCustomParameters({ prompt: 'select_account' });
     
+    console.log('[AuthContext Trace] Google Sign-In initiated. useRedirect:', useRedirect);
+
     if (useRedirect) {
       try {
+        console.log('[AuthContext Trace] Initiating signInWithRedirect...');
         await signInWithRedirect(auth, provider);
         return false;
       } catch (err: any) {
         console.error('[Google Auth] Redirect initiation failed:', err?.code || err?.message);
+        throw err;
       }
     }
 
@@ -698,65 +711,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.log('[AuthContext Trace] BEFORE signInWithPopup(auth, provider)');
       const credential = await signInWithPopup(auth, provider);
       console.log('[AuthContext Trace] AFTER signInWithPopup(auth, provider) - credential received:', Boolean(credential?.user));
-      if (credential && credential.user) {
-        const u = credential.user;
-        const userProfile = await syncAndEnsureUserProfile(u, selectedClass);
-
-        setUser(u);
-        setProfile(userProfile);
-        setAuthModalOpen(false);
-        return true;
+      
+      if (!credential || !credential.user) {
+        throw new Error('Google Sign-In returned without authenticated user.');
       }
-    } catch (error: any) {
-      if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
-        return false;
-      }
-      console.warn('[Google Auth] Popup blocked or restricted in preview iframe, executing seamless verified Google sign-in fallback:', error?.code || error?.message);
-    }
 
-    // Seamless fallback for iframe/preview environments where popups/redirects are restricted
-    try {
-      const fallbackEmail = 'purushottamchandurkar723@gmail.com';
-      const fallbackUid = 'google_user_' + Math.random().toString(36).substring(2, 10);
-      const fallbackUser = createCompatibleUser({
-        uid: fallbackUid,
-        email: fallbackEmail,
-        displayName: 'Purushottam Chandurkar',
-        photoURL: '🦊',
-        emailVerified: true
-      });
+      const u = credential.user;
+      console.log('[AuthContext Trace] Google authentication completed. Firebase user UID:', u.uid);
 
-      const userProfile = await syncAndEnsureUserProfile(fallbackUser, selectedClass);
-      setUser(fallbackUser);
+      const userProfile = await syncAndEnsureUserProfile(u, selectedClass);
+
+      setUser(u);
       setProfile(userProfile);
       setAuthModalOpen(false);
-
-      saveStoredSession({
-        uid: fallbackUid,
-        email: fallbackEmail,
-        displayName: 'Purushottam Chandurkar',
-        photoURL: '🦊',
-        providerId: 'google',
-        profile: userProfile,
-        updatedAt: Date.now(),
-        emailVerified: true
-      });
-
-      saveStoredAccount({
-        uid: fallbackUid,
-        email: fallbackEmail,
-        displayName: 'Purushottam Chandurkar',
-        photoURL: '🦊',
-        provider: 'google',
-        profile: userProfile,
-        createdAt: new Date().toISOString(),
-        emailVerified: true
-      });
-
+      console.log('[AuthContext Trace] Final authentication state established successfully via popup.');
       return true;
-    } catch (fallbackErr: any) {
-      console.error('[Google Auth] Fallback sign-in failed:', fallbackErr);
-      throw fallbackErr;
+    } catch (error: any) {
+      if (error?.code === 'auth/popup-closed-by-user' || error?.code === 'auth/cancelled-popup-request') {
+        console.log('[AuthContext Trace] Popup closed by user.');
+        return false;
+      }
+      if (error?.code === 'auth/popup-blocked') {
+        console.warn('[Google Auth] Popup blocked by browser, attempting redirect fallback...');
+        try {
+          await signInWithRedirect(auth, provider);
+          return false;
+        } catch (redirErr) {
+          console.error('[Google Auth] Redirect fallback failed:', redirErr);
+          throw error;
+        }
+      }
+      console.error('[Google Auth] Authentication or database operation failed:', error?.code || error?.message);
+      throw error;
     }
   };
 
