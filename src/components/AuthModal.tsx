@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { X, LogIn, Mail, Lock, User, BookOpen, GraduationCap, Sparkles } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -33,27 +33,39 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
     return AVATARS.find(a => a.id === id)?.emoji || '🦊';
   };
 
+  useEffect(() => {
+    console.log('[AuthModal Trace] Component mounted / state updated. isMandatory:', isMandatory, 'isSignUp:', isSignUp);
+  }, [isMandatory, isSignUp]);
+
   const handleGoogleAuth = async () => {
+    console.log('[AuthModal Trace] handleGoogleAuth initiated. State: unauthenticated');
     setError(null);
     setLoading(true);
     try {
+      console.log('[AuthModal Trace] Invoking signIn() from AuthContext...');
       const success = await signIn();
+      console.log('[AuthModal Trace] signIn() resolved with success:', success);
       if (success) {
+        console.log('[AuthModal Trace] Transitioning state -> authenticated. Executing onClose().');
         onClose();
+      } else {
+        console.log('[AuthModal Trace] signIn() returned false (user cancelled or redirect flow active).');
       }
     } catch (err: any) {
-      console.error('Google Auth notice:', err);
+      console.error('[AuthModal Trace] Google Auth error caught:', err?.code, err?.message, err);
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         return;
       }
       setError(err?.message || 'Google authentication failed. Please try again or use email.');
     } finally {
       setLoading(false);
+      console.log('[AuthModal Trace] handleGoogleAuth execution completed. setLoading(false).');
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    console.log('[AuthModal Trace] handleSubmit initiated. Mode:', isSignUp ? 'Sign Up' : 'Sign In');
     setError(null);
     setLoading(true);
 
@@ -64,6 +76,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         if (password.length < 6) throw new Error('Password must be at least 6 characters');
 
         const avatarEmoji = getAvatarEmoji(selectedAvatar);
+        console.log('[AuthModal Trace] Invoking signUpWithEmail for:', email.trim());
         await signUpWithEmail(
           email.trim(),
           password,
@@ -76,8 +89,10 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         if (!email.trim()) throw new Error('Please enter your email address');
         if (!password) throw new Error('Please enter your password');
 
+        console.log('[AuthModal Trace] Invoking signInWithEmail for:', email.trim());
         await signInWithEmail(email.trim(), password);
       }
+      console.log('[AuthModal Trace] Email authentication succeeded -> authenticated. Closing modal.');
       onClose();
     } catch (err: any) {
       console.error(err);
