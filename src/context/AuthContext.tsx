@@ -528,12 +528,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // 4. Firebase Auth listener
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
+      console.log('[AuthContext Trace] onAuthStateChanged callback triggered. User present:', Boolean(u), u?.email);
       if (unsubscribeProfile) {
         unsubscribeProfile();
         unsubscribeProfile = null;
       }
 
       if (u) {
+        console.log('[AuthContext Trace] onAuthStateChanged: user authenticated branch. UID:', u.uid);
         setUser(u);
         
         // Automatically sync all learning progress keys from Cloud back to localStorage
@@ -693,7 +695,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
+      console.log('[AuthContext Trace] BEFORE signInWithPopup(auth, provider)');
       const credential = await signInWithPopup(auth, provider);
+      console.log('[AuthContext Trace] AFTER signInWithPopup(auth, provider) - credential received:', Boolean(credential?.user));
       if (credential && credential.user) {
         const u = credential.user;
         const userProfile = await syncAndEnsureUserProfile(u, selectedClass);
