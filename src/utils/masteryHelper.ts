@@ -380,7 +380,20 @@ export function getAutomatedTodaysTasks(): SharedPlannerTask[] {
       if (!isFinished) {
         const mastery = calculateChapterMastery(subKey, chName);
         
-        if (!(mastery.state.notes_completed ?? false)) {
+        if (!mastery.state.lecture_completed) {
+          queue.push({
+            id: `lecture-${subKey}-${chName}`,
+            subject: sub.label,
+            subjectKey: subKey,
+            chapter: chName,
+            topic: `Watch video lecture: ${chName}`,
+            type: 'progress',
+            durationMins: 25,
+            priorityLabel: 'High',
+            actionLabel: 'Watch comprehensive chapter video lecture'
+          });
+        }
+        else if (!(mastery.state.notes_completed ?? false)) {
           queue.push({
             id: `notes-${subKey}-${chName}`,
             subject: sub.label,

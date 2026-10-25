@@ -110,11 +110,11 @@ export default function Nav({ theme, toggleTheme, navigateTo, unreadNotification
               className="cursor-pointer hover:scale-105 transition-transform"
               onClick={() => navigateTo('profile')}
             >
-              {user.photoURL && user.photoURL.length > 4 ? (
-                <img src={user.photoURL} alt="Profile" className="w-8 h-8 rounded-full border border-orange shadow-sm" />
+              {user.photoURL && (user.photoURL.startsWith('http') || user.photoURL.startsWith('data:')) ? (
+                <img src={user.photoURL} alt="Profile" className="w-8 h-8 rounded-full border border-orange shadow-sm object-cover" referrerPolicy="no-referrer" />
               ) : (
                 <div className="w-8 h-8 rounded-full bg-orange-lt flex items-center justify-center text-sm border border-orange-mid shadow-sm font-semibold">
-                  {user.photoURL || <User className="w-4 h-4 text-orange" />}
+                  {user.photoURL && user.photoURL.length <= 4 ? user.photoURL : <User className="w-4 h-4 text-orange" />}
                 </div>
               )}
             </div>

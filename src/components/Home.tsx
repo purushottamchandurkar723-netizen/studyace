@@ -500,15 +500,16 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
           </div>
 
           {/* Avatar Profile */}
-          {user?.photoURL ? (
+          {user?.photoURL && (user.photoURL.startsWith('http') || user.photoURL.startsWith('data:')) ? (
             <img 
               src={user.photoURL} 
               alt="Profile" 
               className="w-10 h-10 rounded-2xl border-2 border-orange/40 object-cover shadow-xs" 
+              referrerPolicy="no-referrer"
             />
           ) : (
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange to-amber-500 text-white flex items-center justify-center text-base font-bold shadow-xs">
-              🎓
+              {user?.photoURL && user.photoURL.length <= 4 ? user.photoURL : '🎓'}
             </div>
           )}
         </div>
@@ -658,13 +659,6 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
               className="px-6 py-3 bg-orange hover:bg-orange-dark text-white font-black text-xs uppercase tracking-wider rounded-2xl shadow-lg shadow-orange/25 transition-all active:scale-95 cursor-pointer"
             >
               Start Studying
-            </button>
-            <button 
-              onClick={() => navigateTo('ai-tools')}
-              className="px-6 py-3 bg-white/10 hover:bg-white/15 border border-white/10 text-white font-black text-xs uppercase tracking-wider rounded-2xl flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5 text-orange" />
-              AI Study Tools
             </button>
           </div>
         </div>

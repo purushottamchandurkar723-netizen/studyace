@@ -1170,10 +1170,10 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
     showToast(`🎯 Educator for ${subjKey.toUpperCase()} updated to ${newValue}`);
   };
   const [activeTab, setActiveTab] = useState<Tab>(() => {
-    if (initialTab && ['ainotes', 'tricks', 'questions', 'video', 'diagrams', 'pyqs', 'formulas', 'studyguide'].includes(initialTab)) {
+    if (initialTab && ['ainotes', 'tricks', 'questions', 'video', 'diagrams', 'pyqs', 'formulas', 'studyguide', 'resources'].includes(initialTab)) {
       return initialTab as Tab;
     }
-    return 'ainotes';
+    return 'video';
   });
 
   useEffect(() => {
@@ -2219,6 +2219,7 @@ Return ONLY valid JSON (no markdown, no extra text):
             {/* Tabs */}
             <div className="flex gap-2 p-1.5 bg-surface2 border border-border rounded-[24px] overflow-x-auto no-scrollbar shadow-inner">
               {[
+                { id: 'video', label: 'Video Lecture', icon: Video, show: settings.lecturesEnabled },
                 { id: 'resources', label: 'Study Resources', icon: FolderOpen },
                 { id: 'ainotes', label: 'Smart Notes', icon: Brain, show: settings.notesEnabled },
                 { id: 'studyguide', label: 'Study Guide', icon: Compass },
@@ -2227,7 +2228,6 @@ Return ONLY valid JSON (no markdown, no extra text):
                 { id: 'pyqs', label: 'Real PYQs', icon: Award, show: settings.questionBankEnabled },
                 { id: 'questions', label: 'Questions', icon: HelpCircle, show: settings.questionBankEnabled },
                 { id: 'diagrams', label: 'Diagrams', icon: Presentation, show: ['Science', 'Mathematics', 'Social Studies'].includes(sub.label) },
-                { id: 'video', label: 'Video', icon: Video, show: settings.lecturesEnabled },
               ].filter(t => t.show === undefined || t.show).map(tab => (
                 <button
                   key={tab.id}
