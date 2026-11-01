@@ -39,7 +39,7 @@ export default function SmartPractice({ navigateTo, showToast }: PracticeProps) 
           <Zap className="w-10 h-10 text-emerald-500" />
         </div>
         <h2 className="text-2xl font-display font-black text-ink mb-2">Premium Feature</h2>
-        <p className="text-xs text-ink3 mb-8 max-w-sm leading-relaxed">Smart AI Practice is an exclusive feature that generates infinite targeted practice on your weakest areas.</p>
+        <p className="text-xs text-ink3 mb-8 max-w-sm leading-relaxed">Smart Adaptive Practice is an exclusive feature providing targeted practice on your weakest areas.</p>
         <button 
           onClick={() => navigateTo('subscription')}
           className="px-8 py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95"
@@ -129,7 +129,7 @@ export default function SmartPractice({ navigateTo, showToast }: PracticeProps) 
       <div className="w-12 h-12 border-4 border-border border-t-orange rounded-full animate-spin" />
       <div className="space-y-1">
         <h3 className="font-bold text-lg">Building Practice Session...</h3>
-        <p className="text-xs text-ink3">AI is picking weak topics and generating numericals</p>
+        <p className="text-xs text-ink3">Selecting weak topics and numericals</p>
       </div>
     </div>
   );

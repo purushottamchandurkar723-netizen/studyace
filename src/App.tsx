@@ -13,6 +13,7 @@ import { SUBJECTS } from './constants';
 import { ProgressRecord, Mistake } from './types';
 import { loadItem, saveItem, cn } from './lib/utils';
 import { Check, Sparkles } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 
 // Components
 import Nav from './components/Nav';
@@ -196,7 +197,15 @@ function AppInner() {
       />
 
       <main className="flex-1 overflow-x-hidden">
-        <>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={screen}
+            initial={{ opacity: 0, y: 10, scale: 0.995 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full h-full"
+          >
             {screen === 'home' && <Home navigateTo={navigateTo} showToast={showToast} />}
             {screen === 'chapters' && currentSubject && (
               <Chapters 
@@ -296,8 +305,8 @@ function AppInner() {
             {screen === 'dpp' && (
               <DailyDPP navigateTo={navigateTo} showToast={showToast} />
             )}
-
-          </>
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <Toast message={toastMsg} />

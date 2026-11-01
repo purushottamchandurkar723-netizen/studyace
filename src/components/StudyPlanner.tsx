@@ -436,7 +436,7 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
                 </span>
               </div>
               <p className="text-xs text-ink3 mt-0.5">
-                AI Schedule calibrated to your exams, study capacity & mistake log.
+                Personalized schedule calibrated to your exams, study capacity & mistake log.
               </p>
             </div>
           </div>

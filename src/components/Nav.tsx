@@ -35,7 +35,7 @@ export default function Nav({ theme, toggleTheme, navigateTo, unreadNotification
         {/* Desktop Navigation Links */}
         <div className="hidden lg:flex items-center gap-1 ml-4 border-l border-border pl-4">
           {[
-            { id: 'ai-tools' as Screen, label: 'AI Tools', icon: FlaskConical },
+            { id: 'ai-tools' as Screen, label: 'Expert Tools', icon: FlaskConical },
             { id: 'resources' as Screen, label: 'Resources', icon: FolderOpen },
             { id: 'tracker' as Screen, label: 'Progress', icon: BarChart2 },
             { id: 'mastery-dashboard' as Screen, label: 'Mastery', icon: Award },

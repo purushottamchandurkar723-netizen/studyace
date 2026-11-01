@@ -314,7 +314,7 @@ ${langInstr}`;
       <div className="w-12 h-12 border-4 border-border border-t-orange rounded-full animate-spin" />
       <div className="space-y-1">
         <h3 className="font-bold text-lg">Generating Test...</h3>
-        <p className="text-xs text-ink3">AI is writing board-level questions for {chapter.name}</p>
+        <p className="text-xs text-ink3">Compiling board-level questions for {chapter.name}</p>
       </div>
     </div>
   );
@@ -493,7 +493,7 @@ ${langInstr}`;
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-blue-600 font-bold text-[10px] uppercase tracking-widest">
                     <Brain className="w-3.5 h-3.5 text-blue-500" />
-                    AI Explanation
+                    Detailed Explanation
                   </div>
                   {expLoading && <div className="w-3 h-3 border-2 border-blue-200 border-t-blue-500 rounded-full animate-spin" />}
                 </div>

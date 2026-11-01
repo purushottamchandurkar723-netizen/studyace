@@ -117,7 +117,7 @@ export default function Results({ results, navigateTo }: ResultsProps) {
 
               {ans.explanation && (
                 <div className="bg-blue-lt border border-blue-100 p-4 rounded-2xl space-y-2 text-left">
-                  <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">AI Explanation</div>
+                  <div className="text-[10px] font-black uppercase tracking-widest text-blue-500">Detailed Explanation</div>
                   <div className="text-sm text-blue-900 leading-relaxed font-medium italic markdown-body font-sans">
                     <Markdown>{ans.explanation}</Markdown>
                   </div>

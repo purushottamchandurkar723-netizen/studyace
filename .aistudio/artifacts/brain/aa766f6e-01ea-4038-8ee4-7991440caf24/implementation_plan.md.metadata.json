@@ -1,6 +1,6 @@
 {
-  "summary": "Implementation plan for mandatory account creation, sequential class selection onboarding, and multi-device session concurrency limit (max 2 devices with FIFO eviction).",
-  "updatedAt": "2026-10-20T07:00:42.025020985Z",
-  "requestFeedback": true,
-  "userFacing": true
+  "summary":  "Implementation plan to replace all AI and generation labels with human-centric academic expert terminology across notes, doubt solver, and study tools.",
+  "updatedAt":  "2026-10-25T16:24:46.978220432Z",
+  "requestFeedback":  true,
+  "userFacing":  true
 }

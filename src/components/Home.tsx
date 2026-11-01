@@ -650,7 +650,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
           </h2>
 
           <p className="text-xs sm:text-sm text-white/70 leading-relaxed font-medium">
-            Complete chapter revision notes, interactive quizzes, step-by-step NCERT solutions, and instant AI doubt solving.
+            Complete chapter revision notes, interactive quizzes, step-by-step NCERT solutions, and instant doubt solving.
           </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
@@ -664,7 +664,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
         </div>
       </div>
 
-      {/* Quick AI Concept Doubt Solver Bar */}
+      {/* Quick Concept Doubt Solver Bar */}
       <div className="bg-surface border border-border p-5 rounded-3xl shadow-xs space-y-3 text-left">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -672,7 +672,7 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
               <Sparkles className="w-4 h-4 text-orange" />
             </div>
             <div>
-              <h3 className="text-xs font-black uppercase tracking-wider text-ink">Ask Padhlo AI</h3>
+              <h3 className="text-xs font-black uppercase tracking-wider text-ink">Ask Academic Mentor</h3>
               <p className="text-[11px] text-ink3">Instant NCERT-aligned explanations, formula breakdowns & doubts</p>
             </div>
           </div>
