@@ -51,6 +51,7 @@ import NotificationPanel from './components/NotificationPanel';
 import { subscribeToNotifications } from './services/notificationService';
 import { AppNotification } from './types';
 import ClassOnboardingGate from './components/ClassOnboardingGate';
+import ScreenshotBlocker from './components/ScreenshotBlocker';
 import { AuthProvider, useAuth, OWNER_EMAILS } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { VersionProvider } from './context/VersionContext';
@@ -310,6 +311,7 @@ function AppInner() {
       </main>
 
       <Toast message={toastMsg} />
+      <ScreenshotBlocker />
       <BottomNav currentScreen={screen} navigateTo={navigateTo} />
 
       <NotificationPanel 

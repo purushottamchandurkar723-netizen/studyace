@@ -2653,26 +2653,11 @@ Return ONLY valid JSON (no markdown, no extra text):
                           <button
                             onClick={() => setNoteSystem('v2')}
                             className={cn(
-                              "px-3 py-1.5 text-[10px] font-bold rounded-lg transition-all flex items-center gap-1.5",
-                              noteSystem === 'v2' 
-                                ? "bg-orange text-white shadow-sm" 
-                                : "text-ink3 hover:text-ink2"
+                              "px-3 py-1.5 text-[10px] font-bold rounded-lg transition-all flex items-center gap-1.5 bg-orange text-white shadow-sm"
                             )}
                           >
                             <Sparkles className="w-3.5 h-3.5" />
-                            Notes 2.0 (Ultimate)
-                          </button>
-                          <button
-                            onClick={() => setNoteSystem('v1')}
-                            className={cn(
-                              "px-3 py-1.5 text-[10px] font-bold rounded-lg transition-all flex items-center gap-1.5",
-                              noteSystem === 'v1' 
-                                ? "bg-orange text-white shadow-sm" 
-                                : "text-ink3 hover:text-ink2"
-                            )}
-                          >
-                            <BookOpen className="w-3.5 h-3.5" />
-                            Legacy Notes (1.0)
+                            Curated Expert Notes
                           </button>
                         </div>
                       </div>
