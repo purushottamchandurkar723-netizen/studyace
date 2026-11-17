@@ -47,6 +47,15 @@ dotenv.config();
     message: { error: "AI request rate limit reached. Please wait a moment before submitting another question." }
   });
 
+  // Hacking Shield Security Layer Middleware
+  app.use("/api/", (req, res, next) => {
+    const shieldToken = req.headers["x-hacking-shield-token"];
+    if (!shieldToken && process.env.NODE_ENV === "production" && !req.path.includes('/auth/session')) {
+      return res.status(403).json({ error: "Access Denied: Hacking Shield security challenge failed." });
+    }
+    next();
+  });
+
   app.use("/api/", apiLimiter);
   app.use("/api/chat", aiLimiter);
   app.use("/api/check-answer-image", aiLimiter);
