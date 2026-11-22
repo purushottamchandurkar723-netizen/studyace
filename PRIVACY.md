@@ -1,51 +1,42 @@
 # Privacy Policy & Student Data Compliance
 
-**Effective Date:** June 15, 2026
+**Effective Date:** November 2026
 
-VidyPath is a learning platform serving CBSE Class 10 candidates. This Privacy Policy outlines how student information, progress logs, study plans, and diagnostic test records are gathered, processed, and safeguarded.
-
----
-
-## 1. Compliance Mandates
-
-We align our storage structure and access controls with international security guidelines and local educational mandates:
-* **Educational Data Sovereignty**: All session tracking records reside inside sandbox databases with strict Firestore access constraints.
-* **COPPA & Minor Protection**: Consistent with children's online privacy protection standards, we do not intentionally collection, request, or index sensitive personal identifiers. No phone numbers, physical locations, or formal identification records are stored.
+Padhlo (VidyPath) is an educational learning platform serving CBSE Class 8–10 students. This Privacy Policy explains what data we collect, which service providers process it, how long we retain it, and how you can delete your account and personal records at any time.
 
 ---
 
-## 2. Core Data We Collect (And Why)
+## 1. Core Data We Collect (And Retention)
 
-To provide adaptive study calendars and doubt-solving assistance, VidyPath processes these limited categories of information:
-
-| Data Type | Sourced From | Purpose | Retention |
-| --------- | ------------ | ------- | --------- |
-| **Authentication Records** | Sign Up Form (Firebase Auth) | Account recovery & synchronization across student devices. | Until account stands deleted. |
-| **Syllabus Progress Logs**| Chapter Hub / Smart Practice | Determines mastery percentage (weak, average, strong) and tracks formulas. | Local or Firebase Auth synced. |
-| **Active Revision Plan**  | Fast-Track Calendar | Schedules and structures high-weightage daily mock test topics. | Local or Firebase Auth synced. |
-| **Mistakes Retrieval Log** | Board Diagnostic Quizzes | Preserves problematic board questions for active review loops. | Local and secure cloud sync. |
-
----
-
-## 3. Storage and Data Control Guarantees
-
-We ensure complete, verified control over your study information:
-
-### Privacy by Default
-- Guest sessions run **exclusively client-side** inside the browser's `localStorage`. No data leaves your machine until you make a conscious decision to register an account.
-- Upon signing up, guest metadata merges securely into your Firebase account behind server-enforced authentication policies.
-
-### No Sharing or Monetization
-- **Strict Anti-Ad Policy**: VidyPath is completely free of third-party advertisements.
-- **Zero Third-Party Scraping**: We do not share, sell, lease, or lease-to-own student records with test prep conglomerates, private institutions, or commercial study services.
-
-### Right to Erasure (Delete My Data)
-Students have absolute ownership over their study records. If at any point you wish to clear your academic logs, click **Delete Account / Clear Local Progress** in your Profile screen. This:
-1. Instantly purges local storage cache keys.
-2. Deletes your Firebase Authentication profile and executes recursive deletions on all nested database records.
+| Data Type | Source | Purpose | Retention |
+| --------- | ------ | ------- | --------- |
+| **Authentication & Profile** | Sign-Up / Google Sign-In | Account access, class personalization, device session limits (max 2 devices). | Retained until you delete your account. |
+| **Syllabus Progress, Mistakes & Plans** | Quizzes, Planner, Chapter Hub | Mastery tracking, spaced revision, and personalized schedules. | Retained until you clear progress or delete your account. |
+| **AI Prompts & Answer Images** | DoubtMate, Answer Grader, Planner | Evaluated server-side to generate educational explanations and scores. | Processed transiently per request; chat history kept in your private profile until cleared or deleted. |
+| **Optional Analytics Telemetry** | In-app Navigation & Feature Events | Personal study insights; **disabled unless you opt in** via the consent banner or Profile toggle. | Up to 500 recent events, or cleared on opt-out / account deletion. |
+| **Payments & Tax Invoices** | Subscription Checkout | Fulfilling Pro/Infinity passes and generating GST invoices. | Invoice ledgers anonymized on account deletion where accounting records are needed. |
 
 ---
 
-## 4. Inquiries
+## 2. Third-Party Processors
 
-For question or feedback dealing with database safety, please contact our team at [privacy@vidypath.edu](mailto:privacy@vidypath.edu).
+To operate securely, Padhlo shares only the minimum data necessary with these service providers:
+- **Google Firebase (Auth & Firestore)**: User authentication, real-time profile sync, and encrypted cloud persistence.
+- **Google Gemini & Groq**: Server-side AI tutoring, study planner generation, and handwritten answer grading.
+- **Razorpay**: Payment checkout and cryptographic signature verification for subscription passes.
+
+We do **not** sell student data and do **not** embed third-party advertising networks or cross-site tracking pixels.
+
+---
+
+## 3. Your Privacy Controls & Right to Erasure
+
+- **Analytics Opt-In / Opt-Out**: Manage learning analytics consent anytime via the privacy banner or **Profile → Learning Analytics Tracking**.
+- **Cancel Subscription**: Paid Pro and Infinity passes are fixed-period passes without automatic recurring renewal; cancel anytime in **Subscription Settings**.
+- **Delete Account & Erase All Data**: Go to **Profile → Delete Account & Erase All Data** to permanently delete your user profile, nested study subcollections, leaderboard entry, local caches, and server sessions.
+
+---
+
+## 4. Contact
+
+For privacy or data deletion inquiries, contact us through the Helpdesk Support form inside your Profile or at `privacy@vidypath.edu`.

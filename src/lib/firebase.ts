@@ -53,7 +53,8 @@ export {
   createUserWithEmailAndPassword,
   updateProfile,
   getRedirectResult,
-  sendEmailVerification
+  sendEmailVerification,
+  deleteUser
 } from 'firebase/auth';
 
 export type { User } from 'firebase/auth';
@@ -62,11 +63,12 @@ export type { User } from 'firebase/auth';
 async function testConnection() {
   try {
     if (!db) {
-      console.error('Firestore Database service is not available during startup');
       return;
     }
     await getDocFromServer(fsDoc(db, 'test', 'connection'));
-    console.log('Firebase connected successfully');
+    if (import.meta.env.DEV) {
+      console.log('Firebase connected successfully');
+    }
   } catch (error: any) {
     const isPermissionError = error && (
       error.code === 'permission-denied' || 
@@ -77,10 +79,12 @@ async function testConnection() {
     );
 
     if (isPermissionError) {
-      console.log('Firebase initialized successfully: Firestore API is accessible & secured by rules.');
+      if (import.meta.env.DEV) {
+        console.log('Firebase initialized successfully: Firestore API is accessible & secured by rules.');
+      }
     } else if (error instanceof Error && error.message.includes('the client is offline')) {
       console.warn("Firebase: The client is offline.");
-    } else {
+    } else if (import.meta.env.DEV) {
       console.error("Firebase startup connection validation failed:", error);
     }
   }
@@ -102,7 +106,6 @@ interface FirestoreErrorInfo {
   path: string | null;
   authInfo: {
     userId?: string | null;
-    email?: string | null;
     emailVerified?: boolean | null;
     isAnonymous?: boolean | null;
   }
@@ -112,33 +115,19 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
+      userId: auth.currentUser?.uid || null,
+      emailVerified: auth.currentUser?.emailVerified ?? null,
+      isAnonymous: auth.currentUser?.isAnonymous ?? null,
     },
     operationType,
     path
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  if (import.meta.env.DEV) {
+    console.error('Firestore Error: ', JSON.stringify(errInfo));
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 
+export const collection = fsCollection;
+export const doc = fsDoc;
 
-export const collection = (...args: any[]) => {
-  if ((window as any).TEST_MODE && args.length >= 2 && typeof args[1] === 'string') {
-    if (args[1] === 'liveClasses' || args[1] === 'content' || args[1] === 'users') {
-      args[1] = 'sandbox_' + args[1];
-    }
-  }
-  return (fsCollection as any)(...args);
-};
-
-export const doc = (...args: any[]) => {
-  if ((window as any).TEST_MODE && args.length >= 2 && typeof args[1] === 'string') {
-    if (args[1] === 'liveClasses' || args[1] === 'content' || args[1] === 'users') {
-      args[1] = 'sandbox_' + args[1];
-    }
-  }
-  return (fsDoc as any)(...args);
-};

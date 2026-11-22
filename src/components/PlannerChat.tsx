@@ -55,11 +55,11 @@ export default function PlannerChat({ currentPlan, onPlanUpdate, subjectsList }:
         role: 'ai', 
         text: 'I\'ve updated your plan based on your request! You can see the changes in your dashboard now.' 
       }]);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Adjustment failed:', error);
       setMessages(prev => [...prev, { 
         role: 'ai', 
-        text: 'Sorry, I couldn\'t update your plan right now. Please try rephrasing your request.' 
+        text: `Sorry, I couldn't update your plan right now: ${error?.message || 'Please try again.'}` 
       }]);
     } finally {
       setLoading(false);

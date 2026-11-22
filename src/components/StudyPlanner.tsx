@@ -208,6 +208,7 @@ export default function StudyPlanner({ navigateTo, showToast }: PlannerProps) {
       }
     } catch (err: any) {
       console.error(err);
+      showToast(`AI Planner unavailable (${err?.message || 'server error'}); generated offline schedule.`);
       // High-availability local fallback generator matching hours and exams
       generateLocalFallbackPlan(hoursToUse, goalToUse);
     } finally {

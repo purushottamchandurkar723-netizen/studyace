@@ -17,9 +17,32 @@ export interface AnalyticsEvent {
   payload?: any;
 }
 
+export const ANALYTICS_CONSENT_KEY = 'vidypath_analytics_consent';
+
+export type AnalyticsConsentStatus = 'granted' | 'denied' | 'unset';
+
+export function getAnalyticsConsent(): AnalyticsConsentStatus {
+  try {
+    const val = localStorage.getItem(ANALYTICS_CONSENT_KEY);
+    if (val === 'granted' || val === 'denied') return val;
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'unset';
+}
+
+export function setAnalyticsConsent(status: 'granted' | 'denied'): void {
+  try {
+    localStorage.setItem(ANALYTICS_CONSENT_KEY, status);
+    window.dispatchEvent(new CustomEvent('vidypath-consent-changed', { detail: status }));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
 /**
- * Record a student learning tracking event asynchronously in the background.
- * Uses localStorage with automatic debounced Firebase Cloud sync for zero performance overhead.
+ * Record a student learning tracking event asynchronously in the background
+ * only when explicit analytics consent has been granted.
  */
 export function recordEvent(
   type: AnalyticsEvent['type'],
@@ -29,10 +52,17 @@ export function recordEvent(
   payload?: any
 ): void {
   try {
+    if (getAnalyticsConsent() !== 'granted') {
+      return;
+    }
     const list = loadItem<AnalyticsEvent[]>('vidypath_analytics_v1', []);
     const userId = auth?.currentUser?.uid || 'guest';
+    const randomPart =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}`;
     const newEvent: AnalyticsEvent = {
-      id: `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      id: `${Date.now()}_${randomPart}`,
       userId,
       type,
       feature,
@@ -46,7 +76,9 @@ export function recordEvent(
     const updated = [newEvent, ...list].slice(0, 500);
     saveItem('vidypath_analytics_v1', updated);
   } catch (error) {
-    console.error('[Analytics] Failed to record event:', error);
+    if (import.meta.env.DEV) {
+      console.error('[Analytics] Failed to record event:', error);
+    }
   }
 }
 

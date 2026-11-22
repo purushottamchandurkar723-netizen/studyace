@@ -45,6 +45,7 @@ import { loadItem, saveItem } from '../lib/utils';
 import { db, handleFirestoreError, OperationType, doc, setDoc, serverTimestamp } from '../lib/firebase';
 import { getBadgeStatuses, BadgeStatus } from '../utils/badgeHelper';
 import { getStreakStatus } from '../lib/streak';
+import { getAnalyticsConsent, setAnalyticsConsent } from '../services/analytics';
 
 const ICON_MAP: Record<string, React.ComponentType<any>> = {
   Award: Award,
@@ -74,7 +75,7 @@ interface ProfileProps {
 }
 
 export default function Profile({ navigateTo, showToast }: ProfileProps) {
-  const { user, profile, updateProfileCustom, logout, setAuthModalOpen, selectedClass, setSelectedClass } = useAuth();
+  const { user, profile, updateProfileCustom, logout, deleteAccountAndData, setAuthModalOpen, selectedClass, setSelectedClass } = useAuth();
   const { settings } = useSettings();
   const [progStats, setProgStats] = useState({ avgPct: 0, count: 0 });
   const [syncing, setSyncing] = useState(false);
@@ -103,6 +104,9 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
   const [supportMessage, setSupportMessage] = useState('');
   const [supportEmail, setSupportEmail] = useState('');
   const [supportSubmitting, setSupportSubmitting] = useState(false);
+  const [analyticsConsent, setAnalyticsConsentState] = useState<'granted' | 'denied' | 'unset'>(() => getAnalyticsConsent());
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   const isPremium = profile?.plan === 'premium' || profile?.role === 'owner';
 
@@ -151,6 +155,12 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      showToast('Only PNG, JPEG, or WebP screenshots are allowed.');
+      return;
+    }
+
     if (file.size > 5 * 1024 * 1024) {
       showToast("Selected file is too large! Please choose an image smaller than 5MB.");
       return;
@@ -173,7 +183,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
 
     setSubmittingFeedback(true);
     try {
-      const feedbackId = `fb_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const feedbackId = `fb_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
       const feedbackData = {
         userId: user!.uid,
         userEmail: user!.email || 'anonymous',
@@ -207,7 +217,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
 
     setSupportSubmitting(true);
     try {
-      const ticketId = `support_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const ticketId = `support_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
       const supportData = {
         userId: user!.uid,
         userEmail: supportEmail || user!.email || 'anonymous',
@@ -1134,7 +1144,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
                   <label className="flex items-center justify-center w-full h-16 border-2 border-dashed border-border/80 hover:border-orange/60 rounded-2xl bg-surface2/40 hover:bg-surface2/75 transition-all cursor-pointer group text-center px-4">
                     <input 
                       type="file" 
-                      accept="image/*" 
+                      accept="image/png,image/jpeg,image/webp" 
                       onChange={handleFileChange}
                       className="hidden" 
                     />
@@ -1280,34 +1290,34 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
               {activeLegalModal === 'privacy' && (
                 <div className="space-y-3.5 animate-fadeIn">
                   <p className="text-[10px] font-semibold">
-                    Effective Date: June 13, 2026. At VidyPath, user privacy is our highest technical mandate. This Privacy Policy details how student data is safeguarded in accordance with CBSE-standard guidelines.
+                    Effective Date: November 2026. Padhlo protects student privacy and only processes data needed to run your CBSE learning workspace.
                   </p>
 
                   <div className="space-y-1 text-left">
-                    <h5 className="font-bold text-ink text-xs">1. Ledger of Collected Data</h5>
+                    <h5 className="font-bold text-ink text-xs">1. Data We Collect & Retention</h5>
                     <p className="text-[10px]">
-                      We collect basic Google-auth credentials (email, name, photo url) to verify students, as well as quiz performance indices, streak trackers, planner routines, and error logs. Base64 screenshots uploaded for feedback are encrypted and stored in administrative pipelines.
+                      We collect your account details (email, name, class, avatar), quiz progress, mistake logs, study plans, and optional feedback screenshots (PNG/JPEG/WebP). Records remain stored until you delete your account; anonymized tax invoice ledgers are retained where required for accounting compliance.
                     </p>
                   </div>
 
                   <div className="space-y-1 text-left">
-                    <h5 className="font-bold text-ink text-xs">2. Use of Information</h5>
+                    <h5 className="font-bold text-ink text-xs">2. Third-Party Processors</h5>
                     <p className="text-[10px]">
-                      Information is exclusively utilized to auto-generate personalized curriculum calendars, deliver immediate mentoring through server-side AI, and populate the public leaderboard to foster constructive academic engagement.
+                      We rely on trusted infrastructure providers: Google Firebase (authentication & cloud sync), Google Gemini and Groq (AI doubt solving, planning, and answer grading), and Razorpay (payment checkout). We never sell data or run third-party advertising trackers.
                     </p>
                   </div>
 
                   <div className="space-y-1 text-left">
-                    <h5 className="font-bold text-ink text-xs">3. Zero-Sharing Mandate</h5>
+                    <h5 className="font-bold text-ink text-xs">3. Analytics Consent</h5>
                     <p className="text-[10px]">
-                      VidyPath does not sell, lease, or exchange student records or analytics with external third-party advertisers. All data is protected server-side behind certified enterprise Firestore security rules.
+                      Optional study telemetry and visit tracking only run when you grant consent via the Analytics Preference toggle or privacy banner.
                     </p>
                   </div>
 
                   <div className="space-y-1 text-left">
-                    <h5 className="font-bold text-ink text-xs">4. Account Rights & Deletion</h5>
+                    <h5 className="font-bold text-ink text-xs">4. Right to Erasure</h5>
                     <p className="text-[10px]">
-                      Students reserve full rights to erase performance records, flush mistake logs, reset active calendars, or contact our engineering helpdesk to completely dissolve registration databases.
+                      You can delete your account and erase your profile, study logs, leaderboard entry, and server sessions directly from the Delete Account section in your Profile at any time.
                     </p>
                   </div>
                 </div>
@@ -1435,6 +1445,33 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
       )}
 
       <div className="pt-4 px-4 space-y-4">
+        {/* Analytics Privacy Preference Toggle */}
+        <div className="bg-surface border border-border rounded-[28px] p-5 flex items-center justify-between gap-4">
+          <div className="text-left">
+            <div className="text-xs font-bold text-ink">Learning Analytics Tracking</div>
+            <p className="text-[10px] text-ink3 mt-0.5">
+              Allow optional activity tracking to compute personal study insights.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = analyticsConsent === 'granted' ? 'denied' : 'granted';
+              setAnalyticsConsent(next);
+              setAnalyticsConsentState(next);
+              showToast(next === 'granted' ? 'Analytics tracking enabled.' : 'Analytics tracking paused.');
+            }}
+            className={cn(
+              "px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer shrink-0",
+              analyticsConsent === 'granted'
+                ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
+                : "bg-surface2 text-ink2 border-border"
+            )}
+          >
+            {analyticsConsent === 'granted' ? 'Enabled' : 'Disabled'}
+          </button>
+        </div>
+
         {showSignOutConfirm ? (
           <div className="bg-red-50 border border-red-100 p-6 rounded-[32px] space-y-4 animate-fadeUp">
             <div className="text-center space-y-1">
@@ -1459,10 +1496,60 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
         ) : (
           <button 
             onClick={() => setShowSignOutConfirm(true)}
-            className="w-full py-5 bg-surface border border-border rounded-[32px] flex items-center justify-center gap-3 text-ink2 hover:text-red-500 hover:border-red-500 transition-all font-bold group shadow-sm active:scale-95"
+            className="w-full py-5 bg-surface border border-border rounded-[32px] flex items-center justify-center gap-3 text-ink2 hover:text-red-500 hover:border-red-500 transition-all font-bold group shadow-sm active:scale-95 cursor-pointer"
           >
             <LogOut className="w-5 h-5 transition-transform group-hover:-translate-x-1" />
             Sign Out of Padhlo
+          </button>
+        )}
+
+        {/* Delete Account & Erase All Data */}
+        {showDeleteConfirm ? (
+          <div className="bg-rose-500/10 border border-rose-500/30 p-6 rounded-[32px] space-y-4 animate-fadeUp text-center">
+            <div className="space-y-1">
+              <h4 className="text-sm font-bold text-rose-700 dark:text-rose-400">Delete Account & Erase All Data?</h4>
+              <p className="text-[10px] text-rose-700/80 dark:text-rose-300/80 font-medium leading-relaxed">
+                This permanently deletes your profile, study progress, flashcards, mistakes, leaderboard entry, and active sessions. This cannot be undone.
+              </p>
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => setShowDeleteConfirm(false)}
+                className="flex-1 py-3 bg-surface border border-border rounded-2xl text-[10px] font-black uppercase tracking-widest text-ink cursor-pointer"
+              >
+                Keep Account
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={async () => {
+                  setIsDeletingAccount(true);
+                  try {
+                    await deleteAccountAndData();
+                    showToast('Your account and personal data have been permanently deleted.');
+                  } catch (err: any) {
+                    showToast('❌ ' + (err?.message || 'Failed to delete account'));
+                  } finally {
+                    setIsDeletingAccount(false);
+                    setShowDeleteConfirm(false);
+                  }
+                }}
+                className="flex-1 py-3 bg-rose-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg cursor-pointer disabled:opacity-50"
+              >
+                {isDeletingAccount ? 'Deleting...' : 'Permanently Delete'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowDeleteConfirm(true)}
+            className="w-full py-4 bg-surface border border-rose-500/30 rounded-[28px] flex items-center justify-center gap-2 text-rose-600 hover:bg-rose-500/5 transition-all text-xs font-bold cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete Account & Erase All Data
           </button>
         )}
         

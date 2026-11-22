@@ -136,12 +136,12 @@ export default function PaymentModal({
       // Simulate real bank/gateway processing latency
       await new Promise(r => setTimeout(r, 1800));
 
-      const fakePaymentId = `pay_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const generatedPayId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
 
       // Finalize and verify payment via backend
       const transaction = await verifyAndFinalizePayment({
         orderId: order.id,
-        paymentId: fakePaymentId,
+        paymentId: generatedPayId,
         orderToken: (order as any).orderToken,
         plan: order.plan,
         billingCycle: order.billingCycle,
@@ -158,7 +158,8 @@ export default function PaymentModal({
       await updateProfileCustom({
         plan: order.plan,
         lastPaymentId: transaction.id,
-        billingCycle: order.billingCycle
+        billingCycle: order.billingCycle,
+        planExpiresAt: (transaction as any).planExpiresAt
       });
 
       setCompletedTx(transaction);
@@ -518,21 +519,26 @@ export default function PaymentModal({
                   </div>
                 </div>
 
-                {/* Final Pay CTA */}
-                <button
-                  type="button"
-                  onClick={handleProcessPayment}
-                  disabled={isLoadingOrder || !order}
-                  className={cn(
-                    "w-full py-3.5 rounded-xl text-xs font-black uppercase tracking-wider text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-                    targetPlan === 'infinity' 
-                      ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 shadow-purple-500/25" 
-                      : "bg-blue-600 hover:bg-blue-700 shadow-blue-500/25"
-                  )}
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>Authorize & Pay ₹{order?.amount ?? '...'}</span>
-                </button>
+                {/* Final Pay CTA + Billing Disclosure */}
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleProcessPayment}
+                    disabled={isLoadingOrder || !order}
+                    className={cn(
+                      "w-full py-3.5 rounded-xl text-xs font-black uppercase tracking-wider text-white flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                      targetPlan === 'infinity' 
+                        ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 shadow-purple-500/25" 
+                        : "bg-blue-600 hover:bg-blue-700 shadow-blue-500/25"
+                    )}
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>Authorize & Pay ₹{order?.amount ?? '...'}</span>
+                  </button>
+                  <p className="text-[10px] text-ink3 leading-relaxed text-center">
+                    One-time {billingCycle} pass (no hidden auto-renewal). Cancel anytime from Subscriptions; refunds follow our 7-day support policy.
+                  </p>
+                </div>
               </div>
 
             </div>

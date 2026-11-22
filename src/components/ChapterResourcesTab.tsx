@@ -34,11 +34,13 @@ import { ResourceFolder, ResourceItem, ResourceTier, ResourceType } from '../typ
 import { 
   subscribeResourceFolders, 
   subscribeResourceItems,
-  deleteResourceItem
+  deleteResourceItem,
+  fetchUnlockedResourceUrl
 } from '../services/resourceService';
 import { useAuth, getUserTier, canAccessResource } from '../context/AuthContext';
 import { cn } from '../lib/utils';
 import { Screen } from '../App';
+import SafeResourcePreview from './SafeResourcePreview';
 
 interface ChapterResourcesTabProps {
   subjectKey: string;
@@ -68,13 +70,13 @@ export default function ChapterResourcesTab({
   const [upgradeTargetTier, setUpgradeTargetTier] = useState<ResourceTier | null>(null);
 
   useEffect(() => {
-    const unsubF = subscribeResourceFolders((f) => setFolders(f));
-    const unsubR = subscribeResourceItems((r) => setResources(r));
+    const unsubF = subscribeResourceFolders((f) => setFolders(f), { isStaff });
+    const unsubR = subscribeResourceItems((r) => setResources(r), { isStaff });
     return () => {
       unsubF();
       unsubR();
     };
-  }, []);
+  }, [isStaff]);
 
   // Filter folders matching this subject & chapter
   const relevantFolders = useMemo(() => {
@@ -157,13 +159,23 @@ export default function ChapterResourcesTab({
     }
   };
 
-  const handleResourceClick = (item: ResourceItem) => {
+  const handleResourceClick = async (item: ResourceItem) => {
     const hasAccess = canAccessResource(userTier, item.accessTier);
-    if (hasAccess) {
-      setPreviewItem(item);
-    } else {
+    if (!hasAccess) {
       setUpgradeTargetTier(item.accessTier);
+      return;
     }
+    if (!item.url && !item.fileData && item.accessTier !== 'free') {
+      try {
+        const unlockedUrl = await fetchUnlockedResourceUrl(item.id);
+        setPreviewItem({ ...item, url: unlockedUrl });
+        return;
+      } catch (err: any) {
+        showToast('❌ ' + (err?.message || 'Unable to unlock resource'));
+        return;
+      }
+    }
+    setPreviewItem(item);
   };
 
   return (
@@ -582,26 +594,13 @@ export default function ChapterResourcesTab({
                 </div>
               )}
 
-              {/* Embedded Document / Image preview if uploaded */}
-              {(previewItem.fileData || previewItem.url?.startsWith('data:image')) && (
-                <div className="rounded-2xl border border-border overflow-hidden bg-black/5 p-2 flex items-center justify-center">
-                  {previewItem.url?.startsWith('data:image') || previewItem.fileData?.startsWith('data:image') ? (
-                    <img
-                      src={previewItem.fileData || previewItem.url}
-                      alt={previewItem.title}
-                      className="max-h-[380px] max-w-full rounded-xl object-contain shadow-sm"
-                    />
-                  ) : (
-                    <iframe
-                      src={previewItem.fileData || previewItem.url}
-                      className="w-full h-[400px] rounded-xl border-none bg-white"
-                      title={previewItem.title}
-                      sandbox="allow-scripts allow-same-origin allow-downloads"
-                      referrerPolicy="no-referrer"
-                    />
-                  )}
-                </div>
-              )}
+              {/* Safe document / image preview */}
+              <SafeResourcePreview
+                title={previewItem.title}
+                url={previewItem.url}
+                fileData={previewItem.fileData}
+                fileFormat={previewItem.fileFormat}
+              />
 
               <div className="pt-4 border-t border-border flex items-center justify-end gap-2">
                 <button
@@ -610,12 +609,20 @@ export default function ChapterResourcesTab({
                 >
                   Close
                 </button>
-                <button
-                  onClick={() => downloadFile(previewItem.fileData || previewItem.url, previewItem.fileName || `${previewItem.title}.${previewItem.fileFormat?.toLowerCase() || 'pdf'}`)}
-                  className="px-5 py-2.5 rounded-xl bg-orange hover:bg-orange/95 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-orange/20 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" /> Download File
-                </button>
+                {(previewItem.fileData || previewItem.url) && (
+                  <button
+                    onClick={() => {
+                      try {
+                        downloadFile(previewItem.fileData || previewItem.url, previewItem.fileName || `${previewItem.title}.${previewItem.fileFormat?.toLowerCase() || 'pdf'}`);
+                      } catch (err: any) {
+                        showToast('⚠️ ' + (err?.message || 'Download blocked'));
+                      }
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-orange hover:bg-orange/95 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-orange/20 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" /> Download File
+                  </button>
+                )}
               </div>
             </div>
           </div>

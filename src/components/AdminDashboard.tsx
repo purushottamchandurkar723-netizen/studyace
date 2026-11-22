@@ -510,11 +510,23 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
     }
   };
 
-  // Delete user account profile
+  // Delete user account profile and nested study records
   const handleDeleteUser = async (targetUid: string) => {
     try {
+      const subcollections = ['plans', 'mistakes', 'progress', 'flashcards', 'chatMessages', 'syncData', 'custom_pyqs'];
+      for (const sub of subcollections) {
+        try {
+          const snap = await getDocs(collection(db, 'users', targetUid, sub));
+          for (const d of snap.docs) {
+            await deleteDoc(d.ref);
+          }
+        } catch {}
+      }
+      try {
+        await deleteDoc(doc(db, 'leaderboard', targetUid));
+      } catch {}
       await deleteDoc(doc(db, 'users', targetUid));
-      showToast("🗑️ Student profile deleted.");
+      showToast("🗑️ Student profile & nested data deleted.");
       fetchUsers();
     } catch (err) {
       showToast("❌ Could not delete profile.");

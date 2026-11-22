@@ -7,6 +7,7 @@ import { ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { auth } from "./firebase";
 import { enqueueCloudSync } from "../services/cloudSync";
+import { secureFetch } from "./hackingShield";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -74,10 +75,34 @@ export function isAnswerCorrect(selected: string | string[], correct: string | s
 
 /**
  * Safely parses JSON response from API routes, providing clear descriptive errors
- * if the server returned HTML (e.g. 404/502/SPA fallback) instead of JSON.
+ * for timeouts, network failures, authorization errors, and non-JSON responses.
  */
-export async function safeFetchJson<T = any>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
-  const response = await fetch(input, init);
+export async function safeFetchJson<T = any>(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeoutMs = 25000
+): Promise<T> {
+  const controller = !init?.signal ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), timeoutMs)
+    : null;
+
+  let response: Response;
+  try {
+    response = await secureFetch(input, {
+      ...init,
+      signal: init?.signal || controller?.signal,
+    });
+  } catch (err: any) {
+    if (timer) clearTimeout(timer);
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out. The server took too long to respond—please try again.');
+    }
+    throw new Error('Network connection error: unable to reach the server. Check your internet connection.');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
   const contentType = response.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
 
@@ -102,16 +127,28 @@ export async function safeFetchJson<T = any>(input: RequestInfo | URL, init?: Re
     if (data && (data.error || data.message)) {
       throw new Error(data.error || data.message);
     }
+    if (response.status === 401) {
+      throw new Error('Authentication required. Please sign in to continue.');
+    }
+    if (response.status === 429) {
+      throw new Error('Rate limit or AI quota exceeded. Please wait a moment and try again.');
+    }
+    if (response.status === 504) {
+      throw new Error('Server timed out waiting for AI response. Please retry with a shorter request.');
+    }
     if (!isJson) {
-      // Returned HTML or non-JSON (e.g., 404 from static host or 502 Bad Gateway)
-      const preview = textBody.slice(0, 100).replace(/<[^>]*>?/gm, '').trim();
-      throw new Error(`Server returned non-JSON response (${response.status}): ${preview || 'Ensure backend API functions are running.'}`);
+      const preview = textBody.slice(0, 120).replace(/<[^>]*>?/gm, '').trim();
+      throw new Error(
+        `Server returned non-JSON response (${response.status}): ${preview || 'Ensure Vercel API serverless functions are active.'}`
+      );
     }
     throw new Error(`Server error (${response.status})`);
   }
 
   if (!isJson || data === null) {
-    throw new Error(`Expected JSON response from server, but received ${contentType || 'non-JSON'}. If deployed statically, ensure serverless API functions are enabled.`);
+    throw new Error(
+      `Expected JSON response from server, but received ${contentType || 'non-JSON'}. Ensure Vercel serverless API routes are deployed properly.`
+    );
   }
 
   return data as T;

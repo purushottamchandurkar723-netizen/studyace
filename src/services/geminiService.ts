@@ -40,14 +40,30 @@ CRITICAL STYLE & FORMATTING RULES:
       body: JSON.stringify({ prompt: finalPrompt, image }),
     });
 
-    if (!data || typeof data.text !== 'string') {
-      throw new Error('Invalid response structure received from AI server.');
+    if (!data || typeof data.text !== 'string' || !data.text.trim()) {
+      throw new Error('Received an empty or invalid response from AI server.');
     }
     return data.text;
   } catch (error: any) {
     console.error('AI Request failed:', error.message || error);
     throw error;
   }
+}
+
+function cleanAndParseJson<T = any>(raw: string, expectArray = false): T {
+  const jt = (raw || '')
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```\s*$/i, '')
+    .trim();
+  const openChar = expectArray ? '[' : '{';
+  const closeChar = expectArray ? ']' : '}';
+  const start = jt.indexOf(openChar);
+  const end = jt.lastIndexOf(closeChar);
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error('Received an invalid response format from the AI service.');
+  }
+  return JSON.parse(jt.slice(start, end + 1)) as T;
 }
 
 export async function fetchFlashcardsFromAI(subjectLabel: string, chapterName: string): Promise<any[]> {
@@ -208,7 +224,10 @@ async function getAIResponseWithImage(prompt: string, base64Image: string): Prom
       body: JSON.stringify({ prompt, image: base64Image }),
     });
 
-    return data.text || '';
+    if (!data || typeof data.text !== 'string' || !data.text.trim()) {
+      throw new Error('Received an empty or invalid image evaluation response from the AI server.');
+    }
+    return data.text;
   } catch (error) {
     console.error("AI Image evaluation failed:", error);
     throw error;
@@ -604,17 +623,13 @@ Return ONLY a valid JSON object of the structure:
 
   try {
     const raw = await getAIResponse(prompt);
-    const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    const s = jt.indexOf('{');
-    const e = jt.lastIndexOf('}');
-    if (s === -1 || e === -1) throw new Error('Invalid JSON format from AI');
-    const parsed = JSON.parse(jt.slice(s, e + 1));
-    const formulas = parsed.formulas || [];
+    const parsed = cleanAndParseJson<{ formulas?: any[] }>(raw, false);
+    const formulas = Array.isArray(parsed.formulas) ? parsed.formulas : [];
     localStorage.setItem(cacheKey, JSON.stringify(formulas));
     return formulas;
   } catch (error) {
     console.error('Failed to fetch formulas:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -663,16 +678,12 @@ Return ONLY a valid JSON object of structural schema:
 
   try {
     const raw = await getAIResponse(prompt);
-    const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    const s = jt.indexOf('{');
-    const e = jt.lastIndexOf('}');
-    if (s === -1 || e === -1) throw new Error('Invalid JSON format from AI');
-    const parsed = JSON.parse(jt.slice(s, e + 1));
+    const parsed = cleanAndParseJson<any>(raw, false);
     localStorage.setItem(cacheKey, JSON.stringify(parsed));
     return parsed;
   } catch (error) {
     console.error('Failed to fetch study guide:', error);
-    return null;
+    throw error;
   }
 }
 

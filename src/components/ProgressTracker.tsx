@@ -45,8 +45,12 @@ export default function ProgressTracker({ navigateTo, showToast }: TrackerProps)
         const q = query(collection(db, 'users', user.uid, 'progress'));
         const querySnapshot = await getDocs(q);
         const cloudData: Record<string, ProgressRecord> = {};
-        querySnapshot.forEach((doc) => {
-          cloudData[doc.id] = (doc.data() as any) as ProgressRecord;
+        querySnapshot.forEach((docSnap) => {
+          const data = docSnap.data() as ProgressRecord;
+          const mapKey = data.subjectKey && data.chapterName
+            ? `${data.subjectKey}__${data.chapterName}`
+            : docSnap.id;
+          cloudData[mapKey] = data;
         });
         if (Object.keys(cloudData).length > 0) {
           setAllProg(cloudData);

@@ -29,19 +29,25 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const [botTrap, setBotTrap] = useState('');
+  const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms' | null>(null);
+
   const getAvatarEmoji = (id: string) => {
     return AVATARS.find(a => a.id === id)?.emoji || '🦊';
   };
 
   useEffect(() => {
-    console.log('[AuthModal Trace] Component mounted / state updated. isMandatory:', isMandatory, 'isSignUp:', isSignUp);
+    if (import.meta.env.DEV) {
+      console.log('[AuthModal Trace] Mounted. isMandatory:', isMandatory, 'isSignUp:', isSignUp);
+    }
   }, [isMandatory, isSignUp]);
-
-
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('[AuthModal Trace] handleSubmit initiated. Mode:', isSignUp ? 'Sign Up' : 'Sign In');
+    if (botTrap.trim()) {
+      setError('Unable to process submission.');
+      return;
+    }
     setError(null);
     setLoading(true);
 
@@ -52,7 +58,6 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         if (password.length < 6) throw new Error('Password must be at least 6 characters');
 
         const avatarEmoji = getAvatarEmoji(selectedAvatar);
-        console.log('[AuthModal Trace] Invoking signUpWithEmail for:', email.trim());
         await signUpWithEmail(
           email.trim(),
           password,
@@ -65,40 +70,23 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         if (!email.trim()) throw new Error('Please enter your email address');
         if (!password) throw new Error('Please enter your password');
 
-        console.log('[AuthModal Trace] Invoking signInWithEmail for:', email.trim());
         await signInWithEmail(email.trim(), password);
       }
-      console.log('[AuthModal Trace] Email authentication succeeded -> authenticated. Closing modal.');
       onClose();
     } catch (err: any) {
-      console.error(err);
-      let errMsg = err.message || 'An authentication error occurred';
-      if (err?.code === 'auth/operation-not-allowed') {
-        // Automatically complete with instant local registration instead of blocking user!
-        const avatarEmoji = getAvatarEmoji(selectedAvatar);
-        try {
-          await signUpWithEmail(
-            email.trim(),
-            password || 'password123',
-            name.trim() || email.split('@')[0],
-            classVal || 'CBSE Class 10',
-            schoolVal.trim() || undefined,
-            avatarEmoji
-          );
-          onClose();
-          return;
-        } catch (innerErr) {
-          errMsg = 'Please check your inputs and try again.';
-        }
-      } else if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+      if (import.meta.env.DEV) {
+        console.error(err);
+      }
+      let errMsg = err?.message || 'An authentication error occurred';
+      if (err?.code === 'auth/user-not-found' || err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential') {
         errMsg = 'Invalid email or password. Please double check and try again.';
-      } else if (err.code === 'auth/email-already-in-use') {
+      } else if (err?.code === 'auth/email-already-in-use') {
         errMsg = 'This email address already exists! Click "Sign In" above to log in with your password.';
-      } else if (err.code === 'auth/invalid-email') {
+      } else if (err?.code === 'auth/invalid-email') {
         errMsg = 'Please enter a valid email address.';
-      } else if (err.code === 'auth/weak-password') {
+      } else if (err?.code === 'auth/weak-password') {
         errMsg = 'Password is too weak. Please use at least 6 characters.';
-      } else if (err.code === 'auth/unauthorized-domain') {
+      } else if (err?.code === 'auth/unauthorized-domain') {
         errMsg = 'Authentication domain configuration issue. Please use the Email & Password form to sign in.';
       }
       setError(errMsg);
@@ -325,6 +313,19 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
             </div>
           </div>
 
+          {/* Invisible honeypot bot field */}
+          <div className="sr-only" aria-hidden="true">
+            <label htmlFor="website_hp">Website</label>
+            <input
+              id="website_hp"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={botTrap}
+              onChange={(e) => setBotTrap(e.target.value)}
+            />
+          </div>
+
           {/* Submit button */}
           <button
             type="submit"
@@ -334,6 +335,26 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
             <LogIn className="w-4 h-4" />
             {loading ? 'Processing...' : isSignUp ? 'Register & Enter Classroom' : 'Sign In'}
           </button>
+
+          <p className="text-[10px] text-ink3 text-center leading-relaxed pt-1">
+            By continuing, you agree to our{' '}
+            <button
+              type="button"
+              onClick={() => setLegalDoc('terms')}
+              className="text-orange underline font-bold cursor-pointer"
+            >
+              Terms of Use
+            </button>{' '}
+            and{' '}
+            <button
+              type="button"
+              onClick={() => setLegalDoc('privacy')}
+              className="text-orange underline font-bold cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            .
+          </p>
         </form>
 
         {/* Footer toggling */}
@@ -353,6 +374,53 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
           </p>
         </div>
       </div>
+
+      {legalDoc && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/70 flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLegalDoc(null);
+          }}
+        >
+          <div
+            className="bg-surface border border-border rounded-3xl max-w-md w-full p-6 space-y-4 text-left shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h4 className="text-sm font-black uppercase tracking-wider text-ink">
+                {legalDoc === 'privacy' ? 'Privacy Policy' : 'Terms of Use'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setLegalDoc(null)}
+                className="p-1.5 rounded-full bg-surface2 hover:bg-surface3 text-ink3 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {legalDoc === 'privacy' ? (
+              <div className="text-xs text-ink2 space-y-2.5 leading-relaxed max-h-64 overflow-y-auto">
+                <p>Padhlo collects your name, email, class level, study progress, and quiz results to personalize your CBSE learning workspace.</p>
+                <p>Data processors: Google Firebase (authentication & cloud sync), Google Gemini / Groq (AI doubt solving & grading — no training on student PII), and Razorpay (payment checkout).</p>
+                <p>Account data is retained while your account is active. You can permanently delete your account and erase all records at any time from your Profile screen.</p>
+              </div>
+            ) : (
+              <div className="text-xs text-ink2 space-y-2.5 leading-relaxed max-h-64 overflow-y-auto">
+                <p>Padhlo accounts are for individual CBSE study and practice. Do not attempt automated scraping, abuse AI endpoints, or share paid materials.</p>
+                <p>Paid Pro and Infinity passes are fixed-period passes (Monthly / Quarterly / Annual) without automatic recurring charges and can be cancelled anytime in Subscription Settings.</p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setLegalDoc(null)}
+              className="w-full py-2.5 bg-orange text-white text-xs font-black uppercase tracking-wider rounded-xl cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

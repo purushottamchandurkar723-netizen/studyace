@@ -55,6 +55,7 @@ import {
 import { downloadFile, formatBytes } from '../utils/fileStorage';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
+import SafeResourcePreview from './SafeResourcePreview';
 
 interface AdminResourceManagerProps {
   showToast: (msg: string) => void;
@@ -115,8 +116,8 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
 
   // Subscribe to real-time resources & folders
   useEffect(() => {
-    const unsubFolders = subscribeResourceFolders((f) => setFolders(f));
-    const unsubResources = subscribeResourceItems((r) => setResources(r));
+    const unsubFolders = subscribeResourceFolders((f) => setFolders(f), { isStaff: true });
+    const unsubResources = subscribeResourceItems((r) => setResources(r), { isStaff: true });
     return () => {
       unsubFolders();
       unsubResources();
@@ -404,7 +405,7 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
     }
 
     const folderData: ResourceFolder = {
-      id: editingFolder ? editingFolder.id : `folder_${Date.now()}`,
+      id: editingFolder ? editingFolder.id : `folder_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
       name: folderName.trim(),
       description: folderDesc.trim(),
       subject: folderSubject,
@@ -459,7 +460,7 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
       .filter(t => t.length > 0);
 
     const itemData: ResourceItem = {
-      id: editingFile ? editingFile.id : `res_${Date.now()}`,
+      id: editingFile ? editingFile.id : `res_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
       title: fileTitle.trim(),
       description: fileDesc.trim(),
       type: fileType,
@@ -1514,24 +1515,13 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
                 </p>
               )}
 
-              {/* Embedded Document / Image preview if uploaded */}
-              {(previewFile.fileData || previewFile.url?.startsWith('data:image')) && (
-                <div className="rounded-2xl border border-border overflow-hidden bg-black/5 p-2 flex items-center justify-center">
-                  {previewFile.url?.startsWith('data:image') || previewFile.fileData?.startsWith('data:image') ? (
-                    <img
-                      src={previewFile.fileData || previewFile.url}
-                      alt={previewFile.title}
-                      className="max-h-[420px] max-w-full rounded-xl object-contain shadow-sm"
-                    />
-                  ) : (
-                    <iframe
-                      src={previewFile.fileData || previewFile.url}
-                      className="w-full h-[450px] rounded-xl border-none bg-white"
-                      title={previewFile.title}
-                    />
-                  )}
-                </div>
-              )}
+              {/* Safe Document / Image preview */}
+              <SafeResourcePreview
+                title={previewFile.title}
+                url={previewFile.url}
+                fileData={previewFile.fileData}
+                fileFormat={previewFile.fileFormat}
+              />
 
               <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
                 <button
@@ -1542,7 +1532,13 @@ export default function AdminResourceManager({ showToast }: AdminResourceManager
                 </button>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => downloadFile(previewFile.fileData || previewFile.url, previewFile.fileName || `${previewFile.title}.${previewFile.fileFormat?.toLowerCase() || 'pdf'}`)}
+                    onClick={() => {
+                      try {
+                        downloadFile(previewFile.fileData || previewFile.url, previewFile.fileName || `${previewFile.title}.${previewFile.fileFormat?.toLowerCase() || 'pdf'}`);
+                      } catch (err: any) {
+                        showToast('⚠️ ' + (err?.message || 'Download blocked'));
+                      }
+                    }}
                     className="px-4 py-2 rounded-xl bg-orange text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md shadow-orange/20 hover:bg-orange/95 cursor-pointer"
                   >
                     <Download className="w-4 h-4" /> Download File

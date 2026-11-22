@@ -3,32 +3,80 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { auth } from './firebase';
+
+/**
+ * Legacy helper preserved for compatibility; returns minimal non-secret headers.
+ */
 export function getHackingShieldHeaders(): Record<string, string> {
-  const timestamp = Date.now().toString();
-  const salt = 'padhlo_shield_2026_secure';
-  let hash = 0;
-  const raw = timestamp + salt;
-  for (let i = 0; i < raw.length; i++) {
-    hash = (hash << 5) - hash + raw.charCodeAt(i);
-    hash |= 0;
-  }
-  const signature = Math.abs(hash).toString(36) + '_' + timestamp;
   return {
-    'x-hacking-shield-token': signature,
-    'x-client-security': 'obfuscated'
+    'x-requested-with': 'XMLHttpRequest',
   };
 }
 
-export async function secureFetch(url: string, options: RequestInit = {}): Promise<Response> {
+async function waitForFirebaseAuthReady(timeoutMs = 1500): Promise<void> {
+  try {
+    const authWithReady = auth as typeof auth & { authStateReady?: () => Promise<void> };
+    if (typeof authWithReady?.authStateReady === 'function') {
+      await Promise.race([
+        authWithReady.authStateReady(),
+        new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+      ]);
+    }
+  } catch {
+    // Ignore Firebase readiness race errors
+  }
+}
+
+async function resolveClientAuthToken(): Promise<string | null> {
+  try {
+    if (!auth?.currentUser) {
+      await waitForFirebaseAuthReady();
+    }
+    if (auth?.currentUser) {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) return idToken;
+    }
+  } catch {
+    // Fall back to stored session token if Firebase token retrieval fails
+  }
+  try {
+    const stored = localStorage.getItem('vidypath_session_token');
+    if (stored && stored !== 'local-session-token') {
+      return stored;
+    }
+  } catch {
+    // Ignore storage access failures
+  }
+  return null;
+}
+
+export async function secureFetch(
+  url: RequestInfo | URL,
+  options: RequestInit = {}
+): Promise<Response> {
   const headers = new Headers(options.headers || {});
   const shieldHeaders = getHackingShieldHeaders();
-  
+
   Object.entries(shieldHeaders).forEach(([key, value]) => {
-    headers.set(key, value);
+    if (!headers.has(key)) {
+      headers.set(key, value);
+    }
   });
+
+  if (!headers.has('Authorization')) {
+    const token = await resolveClientAuthToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+      if (token.startsWith('sess_') && !headers.has('x-session-token')) {
+        headers.set('x-session-token', token);
+      }
+    }
+  }
 
   return fetch(url, {
     ...options,
-    headers
+    credentials: options.credentials || 'include',
+    headers,
   });
 }

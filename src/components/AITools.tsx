@@ -146,8 +146,8 @@ Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
       const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
       const res = JSON.parse(jt);
       setAcResult(res);
-    } catch (e) {
-      showToast('Evaluation failed. Please try again.');
+    } catch (e: any) {
+      showToast(`Evaluation failed: ${e?.message || 'Please try again.'}`);
     } finally {
       setAcLoading(false);
     }
@@ -174,8 +174,8 @@ Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
       const cards = await fetchFlashcardsFromAI(SUBJECTS[selectedSub].label, selectedCh);
       setFlashcards(cards);
       showToast(`Generated ${cards.length} flashcards!`);
-    } catch (e) {
-      showToast('Flashcard generation failed.');
+    } catch (e: any) {
+      showToast(`Flashcard generation failed: ${e?.message || 'Please try again.'}`);
     } finally {
       setIsGeneratingFl(false);
     }

@@ -3,23 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { 
-  db, 
-  collection, 
-  doc, 
-  setDoc, 
-  deleteDoc, 
-  onSnapshot, 
-  serverTimestamp 
+import {
+  db,
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  serverTimestamp,
 } from '../lib/firebase';
-import { ResourceFolder, ResourceItem, ResourceTier } from '../types';
-import { loadItem, saveItem } from '../lib/utils';
-import { saveFileBlob, getFileBlob, deleteFileBlob } from '../utils/fileStorage';
+import { ResourceFolder, ResourceItem } from '../types';
+import { loadItem, saveItem, safeFetchJson } from '../lib/utils';
+import { saveFileBlob, deleteFileBlob } from '../utils/fileStorage';
 
 const FOLDERS_CACHE_KEY = 'vidypath_resource_folders_v1';
 const RESOURCES_CACHE_KEY = 'vidypath_resource_items_v1';
 
-// Initial curated seed resources organized by subject & chapter and tiered by Free, Pro, Infinity
+// Initial curated seed resources organized by subject & chapter and tiered by Free, Pro, Infinity.
+// Paid (pro/infinity) external URLs are omitted from the client bundle and fetched via tier-verified API.
 export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
   {
     id: 'folder_sci_ch1_notes',
@@ -27,11 +30,11 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     description: 'Concise NCERT mindmaps, balanced equations cheat sheet and revision cards.',
     subject: 'science',
     chapter: 'Chemical Reactions and Equations',
-    color: '#0284c7', // Sky blue
+    color: '#0284c7',
     icon: 'book-open',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'Padhlo Academic Team'
+    createdBy: 'Padhlo Academic Team',
   },
   {
     id: 'folder_sci_ch1_pyqs',
@@ -39,11 +42,11 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     description: 'High-yield past year questions with model step-by-step marking scheme answers.',
     subject: 'science',
     chapter: 'Chemical Reactions and Equations',
-    color: '#10b981', // Emerald
+    color: '#10b981',
     icon: 'award',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'Padhlo Academic Team'
+    createdBy: 'Padhlo Academic Team',
   },
   {
     id: 'folder_math_real_num',
@@ -51,11 +54,11 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     description: 'Euclid lemma proofs, irrationality proofs, and step-by-step NCERT exemplar problems.',
     subject: 'math',
     chapter: 'Real Numbers',
-    color: '#f97316', // Orange
+    color: '#f97316',
     icon: 'calculator',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'Padhlo Academic Team'
+    createdBy: 'Padhlo Academic Team',
   },
   {
     id: 'folder_sst_nat_europe',
@@ -63,11 +66,11 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     description: 'Key dates, chronological events, treaty summaries, and character profiles.',
     subject: 'social_science',
     chapter: 'The Rise of Nationalism in Europe',
-    color: '#8b5cf6', // Purple
+    color: '#8b5cf6',
     icon: 'compass',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'Padhlo Academic Team'
+    createdBy: 'Padhlo Academic Team',
   },
   {
     id: 'folder_general_topper',
@@ -75,16 +78,16 @@ export const DEFAULT_RESOURCE_FOLDERS: ResourceFolder[] = [
     description: 'Official CBSE blueprint, time management timetables, and answer presentation guides.',
     subject: 'all',
     chapter: 'All Chapters',
-    color: '#ec4899', // Pink
+    color: '#ec4899',
     icon: 'sparkles',
     parentFolderId: 'root',
     createdAt: new Date().toISOString(),
-    createdBy: 'Padhlo Academic Team'
-  }
+    createdBy: 'Padhlo Academic Team',
+  },
 ];
 
 export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
-  // 1. FREE RESOURCES (Available to all)
+  // 1. FREE RESOURCES
   {
     id: 'res_free_chem_rxn_summary',
     title: 'NCERT Core Summary & Balance Rule Guide',
@@ -101,7 +104,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['NCERT', 'Free Revision', 'Reactions'],
     authorName: 'Padhlo Faculty',
     createdAt: new Date().toISOString(),
-    downloadsCount: 342
+    downloadsCount: 342,
   },
   {
     id: 'res_free_math_formula_sheet',
@@ -119,7 +122,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Formulas', 'Quick Reference', 'Math Basics'],
     authorName: 'Math Department',
     createdAt: new Date().toISOString(),
-    downloadsCount: 512
+    downloadsCount: 512,
   },
   {
     id: 'res_free_sst_timeline',
@@ -137,17 +140,17 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Timeline', 'History', 'Summary'],
     authorName: 'SST Master Educator',
     createdAt: new Date().toISOString(),
-    downloadsCount: 289
+    downloadsCount: 289,
   },
 
-  // 2. PRO TIER RESOURCES (Unlocked with Pro & Infinity)
+  // 2. PRO TIER RESOURCES (URLs unlocked via server verification)
   {
     id: 'res_pro_chem_balanced_practice',
     title: 'Top 50 Most Repeated Board Equations & Redox Tricky Problems',
     description: 'Curated 50 board-repeated displacement, thermal decomposition and redox reaction questions with examiner marking scheme step solutions.',
     type: 'worksheet',
     fileFormat: 'PDF',
-    url: 'https://cbseacademic.nic.in/web_material/Curriculum21/ClassX/Science_Curriculum.pdf',
+    url: '',
     subject: 'science',
     chapter: 'Chemical Reactions and Equations',
     folderId: 'folder_sci_ch1_pyqs',
@@ -157,7 +160,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Pro Curated', 'Top 50 Questions', 'Marking Scheme'],
     authorName: 'Board Paper Evaluator Panel',
     createdAt: new Date().toISOString(),
-    downloadsCount: 820
+    downloadsCount: 820,
   },
   {
     id: 'res_pro_math_irrational_proofs',
@@ -165,7 +168,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     description: 'Foolproof step-by-step theorem proofs by contradiction, eliminating deduction marks for CBSE 3-mark board questions.',
     type: 'document',
     fileFormat: 'PDF',
-    url: 'https://cbseacademic.nic.in/web_material/Curriculum21/ClassX/Mathematics_Curriculum.pdf',
+    url: '',
     subject: 'math',
     chapter: 'Real Numbers',
     folderId: 'folder_math_real_num',
@@ -175,7 +178,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Pro Exclusive', 'Theorem Proofs', 'Guaranteed 3 Marks'],
     authorName: 'Dr. Sharma (CBSE Board Mentor)',
     createdAt: new Date().toISOString(),
-    downloadsCount: 654
+    downloadsCount: 654,
   },
   {
     id: 'res_pro_general_time_table',
@@ -183,7 +186,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     description: 'Systematic daily checklist template, prioritization matrix, and subject rotation calendar tailored for 95%+ targets.',
     type: 'notes',
     fileFormat: 'PDF',
-    url: 'https://cbseacademic.nic.in',
+    url: '',
     subject: 'all',
     chapter: 'All Chapters',
     folderId: 'folder_general_topper',
@@ -193,17 +196,17 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Pro Blueprint', 'Study Schedule', 'Rank Booster'],
     authorName: 'Padhlo Senior Mentors',
     createdAt: new Date().toISOString(),
-    downloadsCount: 1104
+    downloadsCount: 1104,
   },
 
-  // 3. INFINITY TIER RESOURCES (Exclusive VIP Topper Materials)
+  // 3. INFINITY TIER RESOURCES (URLs unlocked via server verification)
   {
     id: 'res_infinity_sci_secret_leak_bank',
     title: 'Infinity Confidential: 2026 Board Examiner Predicted Question Bank',
     description: 'High-probability anticipated questions with official CBSE answer-key keywords, diagram labels that guarantee full marks, and common pitfalls.',
     type: 'practice',
     fileFormat: 'PDF',
-    url: 'https://cbseacademic.nic.in/SQP_CLASSX_2025-26.html',
+    url: '',
     subject: 'science',
     chapter: 'Chemical Reactions and Equations',
     folderId: 'folder_sci_ch1_pyqs',
@@ -213,7 +216,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Infinity VIP', 'Predicted 2026', 'Topper Secrets', 'Examiner Notes'],
     authorName: 'National Board Advisory Team',
     createdAt: new Date().toISOString(),
-    downloadsCount: 1420
+    downloadsCount: 1420,
   },
   {
     id: 'res_infinity_math_exemplar_solutions',
@@ -221,7 +224,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     description: 'Exclusively engineered solutions for standard and basic mathematics with shortcut verification tricks by senior CBSE Olympiad evaluators.',
     type: 'video',
     fileFormat: 'VIDEO',
-    url: 'https://www.youtube.com/watch?v=3-E_aR7K9sc',
+    url: '',
     subject: 'math',
     chapter: 'Real Numbers',
     folderId: 'folder_math_real_num',
@@ -231,7 +234,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Infinity VIP', 'HOTS Masterclass', 'Video Breakdown'],
     authorName: 'Chief Mathematics Officer',
     createdAt: new Date().toISOString(),
-    downloadsCount: 980
+    downloadsCount: 980,
   },
   {
     id: 'res_infinity_topper_handwritten_bundle',
@@ -239,7 +242,7 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     description: 'Scanned official answer sheet of past year national topper showing exact margin notes, underlines, formula highlighting, and rough column layout.',
     type: 'document',
     fileFormat: 'PDF',
-    url: 'https://cbseacademic.nic.in',
+    url: '',
     subject: 'all',
     chapter: 'All Chapters',
     folderId: 'folder_general_topper',
@@ -249,11 +252,32 @@ export const DEFAULT_RESOURCE_ITEMS: ResourceItem[] = [
     tags: ['Infinity Exclusive', 'Topper Answer Copy', '100/100 Scorecard'],
     authorName: 'CBSE State Topper Network',
     createdAt: new Date().toISOString(),
-    downloadsCount: 2410
-  }
+    downloadsCount: 2410,
+  },
 ];
 
-// Helper to seed initial resources into local storage or Firestore
+/**
+ * Resolves a protected paid resource URL from the tier-verified backend endpoint.
+ */
+export async function fetchUnlockedResourceUrl(resourceId: string): Promise<string> {
+  const data = await safeFetchJson<{ success: boolean; url: string }>(
+    `/api/resources/${encodeURIComponent(resourceId)}/access`
+  );
+  if (!data.success || !data.url) {
+    throw new Error('Unable to unlock resource.');
+  }
+  return data.url;
+}
+
+function sanitizeCachedItems(items: ResourceItem[]): ResourceItem[] {
+  const paidIds = new Set(
+    DEFAULT_RESOURCE_ITEMS.filter((i) => i.accessTier !== 'free').map((i) => i.id)
+  );
+  return items.map((item) =>
+    paidIds.has(item.id) ? { ...item, url: '' } : item
+  );
+}
+
 export function getInitialFolders(): ResourceFolder[] {
   const cached = loadItem<ResourceFolder[]>(FOLDERS_CACHE_KEY, []);
   if (cached && cached.length > 0) return cached;
@@ -263,7 +287,7 @@ export function getInitialFolders(): ResourceFolder[] {
 
 export function getInitialResources(): ResourceItem[] {
   const cached = loadItem<ResourceItem[]>(RESOURCES_CACHE_KEY, []);
-  if (cached && cached.length > 0) return cached;
+  if (cached && cached.length > 0) return sanitizeCachedItems(cached);
   saveItem(RESOURCES_CACHE_KEY, DEFAULT_RESOURCE_ITEMS);
   return DEFAULT_RESOURCE_ITEMS;
 }
@@ -271,25 +295,32 @@ export function getInitialResources(): ResourceItem[] {
 /**
  * Real-time listener for Resource Folders from Firestore with local fallback
  */
-export function subscribeResourceFolders(onUpdate: (folders: ResourceFolder[]) => void): () => void {
-  // Call immediately with cached data
+export function subscribeResourceFolders(
+  onUpdate: (folders: ResourceFolder[]) => void,
+  options?: { isStaff?: boolean }
+): () => void {
   const initial = getInitialFolders();
   onUpdate(initial);
 
   try {
-    const unsub = onSnapshot(collection(db, 'resourceFolders'), (snap) => {
-      if (!snap.empty) {
-        const firestoreFolders = snap.docs.map(d => ({ id: d.id, ...d.data() } as ResourceFolder));
-        saveItem(FOLDERS_CACHE_KEY, firestoreFolders);
-        onUpdate(firestoreFolders);
-      } else {
-        // If firestore is empty, seed defaults into Firestore asynchronously
-        seedDefaultFoldersToFirestore();
+    const unsub = onSnapshot(
+      collection(db, 'resourceFolders'),
+      (snap) => {
+        if (!snap.empty) {
+          const firestoreFolders = snap.docs.map(
+            (d) => ({ id: d.id, ...d.data() } as ResourceFolder)
+          );
+          saveItem(FOLDERS_CACHE_KEY, firestoreFolders);
+          onUpdate(firestoreFolders);
+        } else if (options?.isStaff) {
+          seedDefaultFoldersToFirestore();
+        }
+      },
+      (err) => {
+        console.warn('[ResourceService] Firestore folders snapshot warning (using cache):', err.message);
+        onUpdate(getInitialFolders());
       }
-    }, (err) => {
-      console.warn('[ResourceService] Firestore folders snapshot warning (using cache):', err.message);
-      onUpdate(getInitialFolders());
-    });
+    );
     return unsub;
   } catch (err) {
     console.warn('[ResourceService] Could not establish Firestore listener for folders:', err);
@@ -298,27 +329,48 @@ export function subscribeResourceFolders(onUpdate: (folders: ResourceFolder[]) =
 }
 
 /**
- * Real-time listener for Resource Items from Firestore with local fallback
+ * Real-time listener for Resource Items from Firestore.
+ * Non-staff users query only free tier docs (enforced by Firestore rules), merged with curated catalog metadata.
  */
-export function subscribeResourceItems(onUpdate: (resources: ResourceItem[]) => void): () => void {
-  // Call immediately with cached data
+export function subscribeResourceItems(
+  onUpdate: (resources: ResourceItem[]) => void,
+  options?: { isStaff?: boolean }
+): () => void {
   const initial = getInitialResources();
   onUpdate(initial);
 
   try {
-    const unsub = onSnapshot(collection(db, 'resources'), (snap) => {
-      if (!snap.empty) {
-        const firestoreResources = snap.docs.map(d => ({ id: d.id, ...d.data() } as ResourceItem));
-        saveItem(RESOURCES_CACHE_KEY, firestoreResources);
-        onUpdate(firestoreResources);
-      } else {
-        // If firestore is empty, seed defaults into Firestore asynchronously
-        seedDefaultResourcesToFirestore();
+    const resourceQuery = options?.isStaff
+      ? collection(db, 'resources')
+      : query(collection(db, 'resources'), where('accessTier', '==', 'free'));
+
+    const unsub = onSnapshot(
+      resourceQuery,
+      (snap) => {
+        if (!snap.empty) {
+          const firestoreResources = snap.docs.map(
+            (d) => ({ id: d.id, ...d.data() } as ResourceItem)
+          );
+          let merged = firestoreResources;
+          if (!options?.isStaff) {
+            const seen = new Set(firestoreResources.map((r) => r.id));
+            const catalogLocked = DEFAULT_RESOURCE_ITEMS.filter(
+              (r) => !seen.has(r.id)
+            );
+            merged = [...firestoreResources, ...catalogLocked];
+          }
+          const sanitized = sanitizeCachedItems(merged);
+          saveItem(RESOURCES_CACHE_KEY, sanitized);
+          onUpdate(sanitized);
+        } else if (options?.isStaff) {
+          seedDefaultResourcesToFirestore();
+        }
+      },
+      (err) => {
+        console.warn('[ResourceService] Firestore resources snapshot warning (using cache):', err.message);
+        onUpdate(getInitialResources());
       }
-    }, (err) => {
-      console.warn('[ResourceService] Firestore resources snapshot warning (using cache):', err.message);
-      onUpdate(getInitialResources());
-    });
+    );
     return unsub;
   } catch (err) {
     console.warn('[ResourceService] Could not establish Firestore listener for resources:', err);
@@ -326,9 +378,6 @@ export function subscribeResourceItems(onUpdate: (resources: ResourceItem[]) => 
   }
 }
 
-/**
- * Seed initial folders to Firestore
- */
 async function seedDefaultFoldersToFirestore() {
   try {
     for (const folder of DEFAULT_RESOURCE_FOLDERS) {
@@ -339,9 +388,6 @@ async function seedDefaultFoldersToFirestore() {
   }
 }
 
-/**
- * Seed initial resources to Firestore
- */
 async function seedDefaultResourcesToFirestore() {
   try {
     for (const res of DEFAULT_RESOURCE_ITEMS) {
@@ -352,13 +398,9 @@ async function seedDefaultResourcesToFirestore() {
   }
 }
 
-/**
- * Create or update a folder
- */
 export async function saveFolder(folder: ResourceFolder): Promise<void> {
-  // Save to local cache first for instant feedback
   const current = loadItem<ResourceFolder[]>(FOLDERS_CACHE_KEY, DEFAULT_RESOURCE_FOLDERS);
-  const existingIdx = current.findIndex(f => f.id === folder.id);
+  const existingIdx = current.findIndex((f) => f.id === folder.id);
   let updated: ResourceFolder[];
   if (existingIdx >= 0) {
     updated = [...current];
@@ -368,23 +410,23 @@ export async function saveFolder(folder: ResourceFolder): Promise<void> {
   }
   saveItem(FOLDERS_CACHE_KEY, updated);
 
-  // Sync to Firestore
   try {
-    await setDoc(doc(db, 'resourceFolders', folder.id), {
-      ...folder,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
+    await setDoc(
+      doc(db, 'resourceFolders', folder.id),
+      {
+        ...folder,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   } catch (err) {
     console.warn('[ResourceService] Firestore folder sync notice:', err);
   }
 }
 
-/**
- * Delete a folder
- */
 export async function deleteFolder(folderId: string): Promise<void> {
   const current = loadItem<ResourceFolder[]>(FOLDERS_CACHE_KEY, DEFAULT_RESOURCE_FOLDERS);
-  const updated = current.filter(f => f.id !== folderId);
+  const updated = current.filter((f) => f.id !== folderId);
   saveItem(FOLDERS_CACHE_KEY, updated);
 
   try {
@@ -394,11 +436,7 @@ export async function deleteFolder(folderId: string): Promise<void> {
   }
 }
 
-/**
- * Create or update a resource item
- */
 export async function saveResourceItem(item: ResourceItem): Promise<void> {
-  // If item has uploaded fileData, store in IndexedDB
   if (item.fileData) {
     try {
       const approxBytes = Math.round((item.fileData.length * 3) / 4);
@@ -415,7 +453,7 @@ export async function saveResourceItem(item: ResourceItem): Promise<void> {
   }
 
   const current = loadItem<ResourceItem[]>(RESOURCES_CACHE_KEY, DEFAULT_RESOURCE_ITEMS);
-  const existingIdx = current.findIndex(r => r.id === item.id);
+  const existingIdx = current.findIndex((r) => r.id === item.id);
   let updated: ResourceItem[];
   if (existingIdx >= 0) {
     updated = [...current];
@@ -426,27 +464,27 @@ export async function saveResourceItem(item: ResourceItem): Promise<void> {
   saveItem(RESOURCES_CACHE_KEY, updated);
 
   try {
-    // If fileData is larger than ~600KB, omit fileData from firestore to protect against 1MB limit
     const firestoreItem = { ...item };
     if (firestoreItem.fileData && firestoreItem.fileData.length > 700000) {
       delete (firestoreItem as any).fileData;
     }
 
-    await setDoc(doc(db, 'resources', item.id), {
-      ...firestoreItem,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
+    await setDoc(
+      doc(db, 'resources', item.id),
+      {
+        ...firestoreItem,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   } catch (err) {
     console.warn('[ResourceService] Firestore resource sync notice:', err);
   }
 }
 
-/**
- * Delete a resource item
- */
 export async function deleteResourceItem(itemId: string): Promise<void> {
   const current = loadItem<ResourceItem[]>(RESOURCES_CACHE_KEY, DEFAULT_RESOURCE_ITEMS);
-  const updated = current.filter(r => r.id !== itemId);
+  const updated = current.filter((r) => r.id !== itemId);
   saveItem(RESOURCES_CACHE_KEY, updated);
 
   try {

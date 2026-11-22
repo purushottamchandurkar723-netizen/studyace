@@ -122,7 +122,7 @@ export default function BoardTest({ navigateTo, showToast }: BoardTestProps) {
       setAnswers({});
       setPhase('active');
     } catch (e: any) {
-      showToast('Error building test. Check connection.');
+      showToast(e?.message || 'Error building test. Check connection.');
     } finally {
       setLoading(false);
     }

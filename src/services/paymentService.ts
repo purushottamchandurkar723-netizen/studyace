@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { db, doc, setDoc, getDocs, collection, query, where, orderBy, updateDoc } from '../lib/firebase';
+import { db, collection, query, orderBy, getDocs, updateDoc, doc } from '../lib/firebase';
 import { PaymentOrder, PaymentTransaction, ResourceTier, BillingCycle } from '../types';
 import { safeFetchJson } from '../lib/utils';
 
@@ -11,8 +11,8 @@ export interface CreateOrderParams {
   plan: ResourceTier;
   billingCycle: BillingCycle;
   couponCode?: string;
-  userId: string;
-  userEmail: string;
+  userId?: string;
+  userEmail?: string;
   userName?: string;
 }
 
@@ -21,26 +21,42 @@ export interface VerifyPaymentParams {
   paymentId: string;
   signature?: string;
   orderToken?: string;
-  plan: ResourceTier;
-  billingCycle: BillingCycle;
-  amount: number;
-  userId: string;
-  userEmail: string;
+  plan?: ResourceTier;
+  billingCycle?: BillingCycle;
+  amount?: number;
+  userId?: string;
+  userEmail?: string;
   userName?: string;
   method?: 'upi' | 'card' | 'netbanking' | 'wallet';
   couponCode?: string;
   discountAmount?: number;
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
- * Creates a payment order through the backend proxy.
+ * Creates a payment order through the server (server decides price & orderToken).
  */
 export async function createPaymentOrder(params: CreateOrderParams): Promise<PaymentOrder> {
-  const data = await safeFetchJson<{ success: boolean; order: PaymentOrder; error?: string }>('/api/payments/create-order', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params)
-  });
+  const data = await safeFetchJson<{ success: boolean; order: PaymentOrder; error?: string }>(
+    '/api/payments/create-order',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        plan: params.plan,
+        billingCycle: params.billingCycle,
+        couponCode: params.couponCode,
+      }),
+    }
+  );
 
   if (!data.success) {
     throw new Error(data.error || 'Failed to initialize payment order');
@@ -50,145 +66,181 @@ export async function createPaymentOrder(params: CreateOrderParams): Promise<Pay
 }
 
 /**
- * Verifies payment on server, writes verified record to Firestore, and updates user profile.
+ * Verifies payment authoritatively on the server and refreshes client cache.
  */
-export async function verifyAndFinalizePayment(params: VerifyPaymentParams): Promise<PaymentTransaction> {
-  // 1. Verify with server
-  const data = await safeFetchJson<{ success: boolean; transaction: PaymentTransaction; error?: string }>('/api/payments/verify', {
+export async function verifyAndFinalizePayment(
+  params: VerifyPaymentParams
+): Promise<PaymentTransaction> {
+  const data = await safeFetchJson<{
+    success: boolean;
+    transaction: PaymentTransaction;
+    planExpiresAt?: string;
+    error?: string;
+  }>('/api/payments/verify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params)
+    body: JSON.stringify({
+      orderId: params.orderId,
+      paymentId: params.paymentId,
+      signature: params.signature,
+      orderToken: params.orderToken,
+      method: params.method || 'upi',
+    }),
   });
 
   if (!data.success) {
     throw new Error(data.error || 'Cryptographic payment verification failed');
   }
 
-  const transaction: PaymentTransaction = data.transaction;
+  const transaction: PaymentTransaction = {
+    ...data.transaction,
+    ...(data.planExpiresAt ? { planExpiresAt: data.planExpiresAt } : {}),
+  } as PaymentTransaction & { planExpiresAt?: string };
 
-  // 2. Persist verified transaction in Firestore payments collection
-  try {
-    const paymentDocRef = doc(db, 'payments', transaction.id);
-    await setDoc(paymentDocRef, {
-      id: transaction.id,
-      userId: transaction.userId,
-      userEmail: transaction.userEmail,
-      userName: transaction.userName,
-      orderId: transaction.orderId,
-      paymentId: transaction.id,
-      amount: transaction.amount,
-      currency: transaction.currency,
-      plan: transaction.plan,
-      billingCycle: transaction.billingCycle,
-      method: transaction.method,
-      status: transaction.status,
-      invoiceNumber: transaction.invoiceNumber,
-      couponCode: transaction.couponCode || null,
-      discountAmount: transaction.discountAmount || 0,
-      createdAt: transaction.createdAt
-    });
-  } catch (firestoreErr) {
-    console.warn('Note: Firestore payment document write completed via server ledger fallback:', firestoreErr);
+  const targetUid = transaction.userId || params.userId;
+  if (targetUid) {
+    try {
+      const existingCache = JSON.parse(
+        localStorage.getItem(`user_payments_${targetUid}`) || '[]'
+      );
+      existingCache.unshift(transaction);
+      localStorage.setItem(
+        `user_payments_${targetUid}`,
+        JSON.stringify(existingCache.slice(0, 20))
+      );
+    } catch {
+      // Ignore storage failure
+    }
   }
-
-  // 3. Compute subscription expiration date
-  const now = new Date();
-  let expiryDate = new Date();
-  if (params.billingCycle === 'monthly') {
-    expiryDate.setMonth(now.getMonth() + 1);
-  } else if (params.billingCycle === 'quarterly') {
-    expiryDate.setMonth(now.getMonth() + 3);
-  } else {
-    expiryDate.setFullYear(now.getFullYear() + 1);
-  }
-
-  // 4. Update the user profile with verified plan and lastPaymentId
-  try {
-    const userDocRef = doc(db, 'users', params.userId);
-    await updateDoc(userDocRef, {
-      plan: params.plan,
-      lastPaymentId: transaction.id,
-      billingCycle: params.billingCycle,
-      planExpiresAt: expiryDate.toISOString()
-    });
-  } catch (userDocErr) {
-    console.warn('Profile update note:', userDocErr);
-  }
-
-  // Also cache transaction locally for instant offline access
-  try {
-    const existingCache = JSON.parse(localStorage.getItem(`user_payments_${params.userId}`) || '[]');
-    existingCache.unshift(transaction);
-    localStorage.setItem(`user_payments_${params.userId}`, JSON.stringify(existingCache.slice(0, 20)));
-  } catch (_) {}
 
   return transaction;
 }
 
 /**
- * Fetch payment history for a user
+ * Cancels the active subscription on the server.
+ */
+export async function cancelSubscription(): Promise<void> {
+  await safeFetchJson<{ success: boolean; plan: string }>('/api/payments/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+}
+
+/**
+ * Retrieves server-authoritative subscription entitlement.
+ */
+export async function fetchServerEntitlement(): Promise<{
+  plan: ResourceTier;
+  billingCycle: BillingCycle | null;
+  planExpiresAt: string | null;
+} | null> {
+  try {
+    const data = await safeFetchJson<{
+      success: boolean;
+      plan: ResourceTier;
+      billingCycle: BillingCycle | null;
+      planExpiresAt: string | null;
+    }>('/api/payments/entitlement');
+    if (data.success) {
+      return {
+        plan: data.plan,
+        billingCycle: data.billingCycle,
+        planExpiresAt: data.planExpiresAt,
+      };
+    }
+  } catch {
+    // Offline fallback
+  }
+  return null;
+}
+
+/**
+ * Fetch payment history for a user from authoritative backend API
  */
 export async function getUserPaymentHistory(userId: string): Promise<PaymentTransaction[]> {
   try {
-    // 1. Try server ledger
-    const res = await fetch(`/api/payments/history/${userId}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && Array.isArray(data.transactions) && data.transactions.length > 0) {
-        return data.transactions;
-      }
+    const data = await safeFetchJson<{
+      success: boolean;
+      transactions: PaymentTransaction[];
+    }>(`/api/payments/history/${encodeURIComponent(userId)}`);
+    if (data.success && Array.isArray(data.transactions)) {
+      return data.transactions;
     }
-  } catch (_) {}
+  } catch {
+    // Fall back to Firestore read if online or local cache
+  }
 
-  // 2. Try Firestore payments collection
   try {
-    const q = query(collection(db, 'payments'), where('userId', '==', userId));
+    const q = query(
+      collection(db, 'payments'),
+      orderBy('createdAt', 'desc')
+    );
     const snapshot = await getDocs(q);
     if (!snapshot.empty) {
       const list: PaymentTransaction[] = [];
-      snapshot.forEach(docSnap => {
-        list.push(docSnap.data() as PaymentTransaction);
+      snapshot.forEach((docSnap) => {
+        const tx = docSnap.data() as PaymentTransaction;
+        if (tx.userId === userId) list.push(tx);
       });
-      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      return list;
+      if (list.length > 0) return list;
     }
-  } catch (_) {}
+  } catch {
+    // Ignore permission or network fallback
+  }
 
-  // 3. Fallback to localStorage cache
   try {
-    const local = JSON.parse(localStorage.getItem(`user_payments_${userId}`) || '[]');
-    return local;
-  } catch (_) {
+    return JSON.parse(localStorage.getItem(`user_payments_${userId}`) || '[]');
+  } catch {
     return [];
   }
 }
 
 /**
- * Fetch all payments for admin view
+ * Fetch all payments for owner view (paginated)
  */
-export async function getAdminPaymentsOverview(): Promise<{
+export async function getAdminPaymentsOverview(page = 1, limit = 25): Promise<{
   totalRevenue: number;
   totalTransactions: number;
   proCount: number;
   infinityCount: number;
   transactions: PaymentTransaction[];
 }> {
-  const res = await fetch('/api/payments/all');
-  if (!res.ok) {
-    throw new Error('Failed to load admin revenue statistics');
-  }
-  return await res.json();
+  return await safeFetchJson(
+    `/api/payments/all?page=${encodeURIComponent(page)}&limit=${encodeURIComponent(limit)}`
+  );
 }
 
 /**
- * Generates and triggers printable tax invoice window / download
+ * Generates and triggers printable tax invoice window with HTML-escaped fields
  */
 export function printTaxInvoice(tx: PaymentTransaction) {
+  const safeInvoiceNumber = escapeHtml(tx.invoiceNumber);
+  const safeName = escapeHtml(tx.userName || 'Student');
+  const safeEmail = escapeHtml(tx.userEmail);
+  const safeUserId = escapeHtml(tx.userId);
+  const safeMethod = escapeHtml((tx.method || 'upi').toUpperCase());
+  const safeTxId = escapeHtml(tx.id);
+  const safeOrderId = escapeHtml(tx.orderId);
+  const safeCycle = escapeHtml(tx.billingCycle);
+  const safePlanLabel =
+    tx.plan === 'infinity' ? 'Padhlo Infinity VIP Pass' : 'Padhlo Pro Scholar Pass';
+  const safeCoupon = escapeHtml(tx.couponCode || 'PROMO');
+  const safeAmount = escapeHtml(tx.amount);
+  const safeDiscount = Number(tx.discountAmount) || 0;
+  const safeDate = escapeHtml(
+    new Date(tx.createdAt).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+  );
+
   const invoiceHtml = `
     <!DOCTYPE html>
     <html>
     <head>
-      <title>Tax Invoice - ${tx.invoiceNumber} - Padhlo</title>
+      <title>Tax Invoice - ${safeInvoiceNumber} - Padhlo</title>
       <meta charset="utf-8" />
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 40px; color: #1e293b; line-height: 1.5; }
@@ -225,23 +277,23 @@ export function printTaxInvoice(tx: PaymentTransaction) {
           </div>
           <div class="invoice-meta">
             <div class="badge">Paid • Tax Invoice</div>
-            <div style="font-size: 16px; font-weight: 800; margin-top: 8px;">${tx.invoiceNumber}</div>
-            <div style="font-size: 12px; color: #64748b;">Date: ${new Date(tx.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
+            <div style="font-size: 16px; font-weight: 800; margin-top: 8px;">${safeInvoiceNumber}</div>
+            <div style="font-size: 12px; color: #64748b;">Date: ${safeDate}</div>
           </div>
         </div>
 
         <div class="grid">
           <div>
             <div class="label">Billed To (Student)</div>
-            <div class="value">${tx.userName || 'Student'}</div>
-            <div style="font-size: 12px; color: #64748b;">${tx.userEmail}</div>
-            <div style="font-size: 11px; color: #64748b;">User ID: ${tx.userId}</div>
+            <div class="value">${safeName}</div>
+            <div style="font-size: 12px; color: #64748b;">${safeEmail}</div>
+            <div style="font-size: 11px; color: #64748b;">User ID: ${safeUserId}</div>
           </div>
           <div>
             <div class="label">Payment Details</div>
-            <div class="value">${tx.method.toUpperCase()} Payment</div>
-            <div style="font-size: 12px; color: #64748b;">Transaction ID: ${tx.id}</div>
-            <div style="font-size: 11px; color: #64748b;">Order Ref: ${tx.orderId}</div>
+            <div class="value">${safeMethod} Payment</div>
+            <div style="font-size: 12px; color: #64748b;">Transaction ID: ${safeTxId}</div>
+            <div style="font-size: 11px; color: #64748b;">Order Ref: ${safeOrderId}</div>
           </div>
         </div>
 
@@ -258,23 +310,27 @@ export function printTaxInvoice(tx: PaymentTransaction) {
             <tr>
               <td>
                 <div style="font-weight: 700; color: #0f172a;">
-                  ${tx.plan === 'infinity' ? 'Padhlo Infinity VIP Pass' : 'Padhlo Pro Scholar Pass'}
+                  ${safePlanLabel}
                 </div>
                 <div style="font-size: 11px; color: #64748b;">Full CBSE Class 10 Board Materials, Question Banks, AI Doubts</div>
               </td>
-              <td style="text-transform: capitalize;">${tx.billingCycle}</td>
+              <td style="text-transform: capitalize;">${safeCycle}</td>
               <td>1</td>
-              <td style="text-align: right; font-weight: 600;">₹${tx.amount}</td>
+              <td style="text-align: right; font-weight: 600;">₹${safeAmount}</td>
             </tr>
-            ${tx.discountAmount ? `
+            ${
+              safeDiscount > 0
+                ? `
             <tr>
-              <td colspan="3" style="color: #15803d; font-weight: 600;">Promo Discount (${tx.couponCode || 'PROMO'})</td>
-              <td style="text-align: right; color: #15803d; font-weight: 600;">-₹${tx.discountAmount}</td>
+              <td colspan="3" style="color: #15803d; font-weight: 600;">Promo Discount (${safeCoupon})</td>
+              <td style="text-align: right; color: #15803d; font-weight: 600;">-₹${escapeHtml(safeDiscount)}</td>
             </tr>
-            ` : ''}
+            `
+                : ''
+            }
             <tr class="total-row">
               <td colspan="3">Total Paid (Inclusive of 18% GST)</td>
-              <td style="text-align: right; color: #ea580c;">₹${tx.amount}</td>
+              <td style="text-align: right; color: #ea580c;">₹${safeAmount}</td>
             </tr>
           </tbody>
         </table>
@@ -291,9 +347,16 @@ export function printTaxInvoice(tx: PaymentTransaction) {
     </html>
   `;
 
-  const printWindow = window.open('', '_blank');
+  const printWindow = window.open('', '_blank', 'noopener,noreferrer');
   if (printWindow) {
     printWindow.document.write(invoiceHtml);
     printWindow.document.close();
   }
+}
+
+export async function adminOverrideUserPlan(
+  userId: string,
+  plan: ResourceTier
+): Promise<void> {
+  await updateDoc(doc(db, 'users', userId), { plan });
 }

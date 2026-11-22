@@ -103,10 +103,38 @@ export async function deleteFileBlob(id: string): Promise<void> {
   }
 }
 
+export function isSafeResourceUrl(urlOrData: string): boolean {
+  const trimmed = String(urlOrData || '').trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:')) {
+    return false;
+  }
+  if (lower.startsWith('data:')) {
+    return (
+      lower.startsWith('data:application/pdf') ||
+      lower.startsWith('data:image/png') ||
+      lower.startsWith('data:image/jpeg') ||
+      lower.startsWith('data:image/jpg') ||
+      lower.startsWith('data:image/webp') ||
+      lower.startsWith('data:image/gif')
+    );
+  }
+  return (
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    lower.startsWith('blob:') ||
+    lower.startsWith('/')
+  );
+}
+
 /**
- * Helper to download any data URL or URL directly as a file
+ * Helper to download any safe data URL or URL directly as a file
  */
 export function downloadFile(urlOrData: string, fileName: string): void {
+  if (!isSafeResourceUrl(urlOrData)) {
+    throw new Error('Blocked unsafe file type or URL scheme.');
+  }
   try {
     const a = document.createElement('a');
     a.href = urlOrData;

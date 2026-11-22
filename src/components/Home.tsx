@@ -362,16 +362,19 @@ export default function Home({ navigateTo, showToast }: HomeProps) {
     setIsSubmittingVote(true);
     
     try {
+      if (!user) {
+        throw new Error('Authentication required for cloud feedback sync');
+      }
       const feedbackId = `vote_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
       const voteDocRef = doc(db, 'feedbacks', feedbackId);
       
       const payload = {
-        userId: user?.uid || 'guest_user',
-        userEmail: user?.email || 'guest@vidypath.com',
+        userId: user.uid,
+        userEmail: user.email || '',
         category: 'feature',
         message: `Class Interest Dynamic Registration. Target Class: ${selectedClass}. Target Subject: ${comingSoonSubject.label}. Preferred features Requested: ${comingSoonFeatureList.join(', ') || 'General Curriculum'}. Highlighted Priority: ${comingSoonPriorityTopic || 'Standard Syllabus'}.`,
         appVersion: 'v2.1',
-        timestamp: new Date()
+        timestamp: serverTimestamp()
       };
       
       await setDoc(voteDocRef, payload);

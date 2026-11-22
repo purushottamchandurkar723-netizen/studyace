@@ -55,7 +55,7 @@ import ScreenshotBlocker from './components/ScreenshotBlocker';
 import { AuthProvider, useAuth, OWNER_EMAILS } from './context/AuthContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { VersionProvider } from './context/VersionContext';
-import { trackVisit } from './services/analytics';
+import { trackVisit, getAnalyticsConsent, setAnalyticsConsent, AnalyticsConsentStatus } from './services/analytics';
 
 export type Screen = 
   | 'home' 
@@ -101,6 +101,18 @@ function AppInner() {
   const [quizResults, setQuizResults] = useState<any>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadItem('vidypath_theme', 'light'));
+  const [consentStatus, setConsentStatus] = useState<AnalyticsConsentStatus>(() => getAnalyticsConsent());
+  const [footerLegalModal, setFooterLegalModal] = useState<'privacy' | 'terms' | null>(null);
+
+  useEffect(() => {
+    const onConsentChange = (e: any) => {
+      if (e?.detail === 'granted' || e?.detail === 'denied') {
+        setConsentStatus(e.detail);
+      }
+    };
+    window.addEventListener('vidypath-consent-changed', onConsentChange);
+    return () => window.removeEventListener('vidypath-consent-changed', onConsentChange);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -309,6 +321,100 @@ function AppInner() {
           </motion.div>
         </AnimatePresence>
       </main>
+
+      <footer className="max-w-[860px] mx-auto w-full px-4 py-4 pb-24 text-center text-[11px] text-ink3 flex flex-wrap items-center justify-center gap-3 border-t border-border/50">
+        <span>Padhlo Learning Platform</span>
+        <span>•</span>
+        <button
+          type="button"
+          onClick={() => setFooterLegalModal('privacy')}
+          className="hover:text-ink underline cursor-pointer"
+        >
+          Privacy Policy
+        </button>
+        <span>•</span>
+        <button
+          type="button"
+          onClick={() => setFooterLegalModal('terms')}
+          className="hover:text-ink underline cursor-pointer"
+        >
+          Terms of Use
+        </button>
+        <span>•</span>
+        <button
+          type="button"
+          onClick={() => navigateTo('profile')}
+          className="hover:text-ink underline cursor-pointer"
+        >
+          Privacy & Data Controls
+        </button>
+      </footer>
+
+      {consentStatus === 'unset' && (
+        <div className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-sm z-40 bg-surface border border-border rounded-2xl shadow-2xl p-4 text-left space-y-2.5 animate-fadeUp">
+          <div className="text-xs font-bold text-ink">Analytics & Study Telemetry</div>
+          <p className="text-[11px] text-ink3 leading-relaxed">
+            Allow optional learning analytics so Padhlo can personalize revision stats? Core study features work either way.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAnalyticsConsent('denied');
+                setConsentStatus('denied');
+              }}
+              className="px-3 py-1.5 rounded-xl border border-border text-[10px] font-bold text-ink2 hover:bg-surface2 cursor-pointer"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAnalyticsConsent('granted');
+                setConsentStatus('granted');
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-orange text-white text-[10px] font-black uppercase tracking-wider cursor-pointer"
+            >
+              Accept
+            </button>
+          </div>
+        </div>
+      )}
+
+      {footerLegalModal && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setFooterLegalModal(null)}
+        >
+          <div
+            className="bg-surface border border-border rounded-3xl max-w-md w-full p-6 space-y-4 text-left shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-black uppercase tracking-wider text-ink">
+              {footerLegalModal === 'privacy' ? 'Privacy Policy' : 'Terms of Use'}
+            </h3>
+            {footerLegalModal === 'privacy' ? (
+              <div className="text-xs text-ink2 space-y-2 leading-relaxed max-h-64 overflow-y-auto">
+                <p>Padhlo collects your account profile, class selection, quiz scores, study plans, and optional feedback screenshots to run your workspace.</p>
+                <p>Sub-processors: Google Firebase (auth & database sync), Google Gemini and Groq (server-side AI tutoring/grading), and Razorpay (payment checkout).</p>
+                <p>Account records persist until you delete your account via Profile → Delete Account & Erase All Data.</p>
+              </div>
+            ) : (
+              <div className="text-xs text-ink2 space-y-2 leading-relaxed max-h-64 overflow-y-auto">
+                <p>Use Padhlo fairly for personal CBSE exam preparation. Automated scraping, API abuse, and redistribution of paid study resources are prohibited.</p>
+                <p>Paid subscriptions are fixed-period passes with clear duration and in-app cancellation from the Subscription page.</p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setFooterLegalModal(null)}
+              className="w-full py-2.5 bg-orange text-white rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       <Toast message={toastMsg} />
       <ScreenshotBlocker />

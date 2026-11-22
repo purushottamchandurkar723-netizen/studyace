@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Screen } from '../App';
 import { SUBJECTS, CLASS_SUBJECTS } from '../constants';
 import { useAuth } from '../context/AuthContext';
@@ -1368,7 +1368,12 @@ export default function ChapterHub({ subjectKey, chapterIndex, initialTab, initi
     setSelectedTopicForQBank(null);
     setActiveHotspot(null);
     setDiagramFeedback({});
+    autoAttemptedFormulasRef.current = '';
+    autoAttemptedStudyGuideRef.current = '';
   }, [selectedCh, subjectKey]);
+
+  const autoAttemptedFormulasRef = useRef<string>('');
+  const autoAttemptedStudyGuideRef = useRef<string>('');
 
   // Save to cache when states update
   useEffect(() => {
@@ -1648,8 +1653,8 @@ Return STRICT JSON only:
       const data = JSON.parse(jt);
       setQBank(data);
       saveItem(cacheKey, data);
-    } catch (error) {
-      showToast('Error generating Question Bank. Please retry.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating Question Bank. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -1661,8 +1666,8 @@ Return STRICT JSON only:
     try {
       const qs = await fetchDiagramQuestions(sub.label, selectedCh);
       setDiagramQuestions(qs);
-    } catch (error) {
-      showToast('Error generating diagram questions.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating diagram questions.');
     } finally {
       setLoading(false);
     }
@@ -1674,8 +1679,8 @@ Return STRICT JSON only:
     try {
       const data = await fetchInteractiveDiagrams(sub.label, selectedCh);
       setInteractiveDiagrams(data);
-    } catch (error) {
-      showToast('Error loading interactive diagrams.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error loading interactive diagrams.');
     } finally {
       setLoading(false);
     }
@@ -1692,9 +1697,9 @@ Return STRICT JSON only:
       const q = diagramQuestions[index];
       const feedback = await evaluateDiagramImage(base64, q.question, q.answer);
       setDiagramFeedback(prev => ({ ...prev, [index]: feedback }));
-    } catch (error) {
+    } catch (error: any) {
       console.error('Diagram evaluation/compression failed:', error);
-      showToast("AI Evaluation failed. Please ensure the image is a valid PNG/JPEG layout.");
+      showToast(error?.message || "AI Evaluation failed. Please ensure the image is a valid PNG/JPEG layout.");
     } finally {
       setEvaluatingDiagram(null);
     }
@@ -1734,8 +1739,8 @@ Return ONLY a JSON array of strings:
       const data = JSON.parse(jt);
       setTricks(data);
       saveItem(cacheKey, data);
-    } catch (error) {
-      showToast('Error generating tricks. Please try again.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating tricks. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -1775,8 +1780,8 @@ Return ONLY a JSON array of strings in this format:
       const data = JSON.parse(jt);
       setMemoryHacks(data);
       saveItem(cacheKey, data);
-    } catch (error) {
-      showToast('Error generating memory hacks.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating memory hacks.');
     } finally {
       setLoading(false);
     }
@@ -1795,18 +1800,26 @@ Return ONLY a JSON array of strings in this format:
       const data = await fetchFormulasForChapter(sub.label, selectedCh);
       setFormulas(data);
       saveItem(cacheKey, data);
-    } catch (error) {
-      showToast('Error generating formula sheet.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating formula sheet.');
     } finally {
       setFormulasLoading(false);
     }
   };
 
   useEffect(() => {
-    if (activeTab === 'formulas' && selectedCh && formulas.length === 0 && !formulasLoading) {
+    const attemptKey = `${subjectKey}:${selectedCh}`;
+    if (
+      activeTab === 'formulas' &&
+      selectedCh &&
+      formulas.length === 0 &&
+      !formulasLoading &&
+      autoAttemptedFormulasRef.current !== attemptKey
+    ) {
+      autoAttemptedFormulasRef.current = attemptKey;
       generateFormulas();
     }
-  }, [activeTab, selectedCh, formulas.length, formulasLoading]);
+  }, [activeTab, selectedCh, subjectKey, formulas.length, formulasLoading]);
 
   const generateStudyGuide = async (force = false) => {
     if (!selectedCh) return;
@@ -1821,18 +1834,26 @@ Return ONLY a JSON array of strings in this format:
       const data = await fetchStudyGuideForChapter(sub.label, selectedCh);
       setStudyGuide(data);
       saveItem(cacheKey, data);
-    } catch (error) {
-      showToast('Error generating study guide.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating study guide.');
     } finally {
       setStudyGuideLoading(false);
     }
   };
 
   useEffect(() => {
-    if (activeTab === 'studyguide' && selectedCh && !studyGuide && !studyGuideLoading) {
+    const attemptKey = `${subjectKey}:${selectedCh}`;
+    if (
+      activeTab === 'studyguide' &&
+      selectedCh &&
+      !studyGuide &&
+      !studyGuideLoading &&
+      autoAttemptedStudyGuideRef.current !== attemptKey
+    ) {
+      autoAttemptedStudyGuideRef.current = attemptKey;
       generateStudyGuide();
     }
-  }, [activeTab, selectedCh, studyGuide, studyGuideLoading]);
+  }, [activeTab, selectedCh, subjectKey, studyGuide, studyGuideLoading]);
 
   const generateNotes = async (force = false) => {
     if (!selectedCh) return;
@@ -1876,8 +1897,8 @@ Keep everything bullet-style and scannable. Return ONLY valid JSON (no markdown,
       const data = JSON.parse(jt);
       setAiNotes(data);
       if (!force) saveItem(cacheKey, data);
-    } catch (error) {
-      showToast('Offline mode: Using cached or built-in content.');
+    } catch (error: any) {
+      showToast(error?.message || 'Error generating notes. Please try again.');
     } finally {
       setLoading(false);
     }

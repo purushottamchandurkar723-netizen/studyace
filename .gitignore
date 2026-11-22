@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 *.zip
+AUDIT.md
+data/
+DRAFT_firestore.rules

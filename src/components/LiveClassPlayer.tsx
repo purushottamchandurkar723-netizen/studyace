@@ -146,12 +146,14 @@ export default function LiveClassPlayer({ cls, onClose }: LiveClassPlayerProps) 
 
   const handleReportIssue = async (type: 'lag' | 'black_screen' | 'audio') => {
     try {
-      await addDoc(collection(db, 'liveClasses', cls.id, 'healthReports'), {
-        type,
-        userId: user?.uid || 'student',
-        userName: profile?.name || 'Student',
-        reportedAt: serverTimestamp()
-      });
+      if (user?.uid) {
+        await addDoc(collection(db, 'liveClasses', cls.id, 'healthReports'), {
+          type,
+          userId: user.uid,
+          userName: profile?.name || 'Student',
+          reportedAt: serverTimestamp()
+        });
+      }
       setShowReportModal(false);
       setReportSentToast(
         type === 'lag' ? '⚡ Lag report submitted. Teacher alerted.' :

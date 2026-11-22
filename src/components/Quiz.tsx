@@ -113,8 +113,8 @@ Explain in 3 simple sentences why this is correct. Don't start with "The correct
         }
         return next;
       });
-    } catch (e) {
-      setExplanation("Could not load explanation.");
+    } catch (e: any) {
+      setExplanation(`Could not load explanation: ${e?.message || 'Please try again.'}`);
     } finally {
       setExpLoading(false);
     }
@@ -161,8 +161,8 @@ Explain in 3 simple sentences why this is correct. Don't start with "The correct
         }
         return next;
       });
-    } catch (e) {
-      setExplanation("Could not load explanation.");
+    } catch (e: any) {
+      setExplanation(`Could not load explanation: ${e?.message || 'Please try again.'}`);
     } finally {
       setExpLoading(false);
     }
@@ -266,16 +266,17 @@ ${langInstr}`;
 
     // Cloud Sync
     if (user) {
-      // Sync Progress
-      setDoc(doc(db, 'users', user.uid, 'progress', k), {
+      // Sync Progress (sanitize doc ID so spaces/punctuation in chapter names match Firestore ID rules)
+      const safeProgressId = k.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+      setDoc(doc(db, 'users', user.uid, 'progress', safeProgressId), {
         ...progressData,
         updatedAt: serverTimestamp()
-      }).catch(err => handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/progress/${k}`));
+      }).catch(err => handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/progress/${safeProgressId}`));
 
       // Sync Mistakes
-      res.userAnswers.forEach((ans: any) => {
+      res.userAnswers.forEach((ans: any, idx: number) => {
         if (!ans.isCorrect) {
-          const mistakeId = Date.now().toString() + Math.random().toString(36).substring(2);
+          const mistakeId = `${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 8)}`;
           setDoc(doc(db, 'users', user.uid, 'mistakes', mistakeId), {
             question: ans.question,
             correctAnswer: ans.correct,
@@ -291,11 +292,11 @@ ${langInstr}`;
 
     // Save mistakes locally
     const mistakes = loadItem<any[]>('vidypath_mistakes_v1', []);
-    res.userAnswers.forEach((ans: any) => {
+    res.userAnswers.forEach((ans: any, idx: number) => {
       if (!ans.isCorrect) {
         if (!mistakes.some(m => m.question === ans.question)) {
           mistakes.unshift({
-            id: Date.now() + Math.random(),
+            id: `${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 8)}`,
             question: ans.question,
             correctAnswer: ans.correct,
             subject: sub.label,

@@ -25,7 +25,7 @@ import { useSettings } from '../context/SettingsContext';
 import { ResourceTier, BillingCycle, PaymentTransaction } from '../types';
 import { cn } from '../lib/utils';
 import PaymentModal from './PaymentModal';
-import { getUserPaymentHistory, printTaxInvoice } from '../services/paymentService';
+import { getUserPaymentHistory, printTaxInvoice, cancelSubscription } from '../services/paymentService';
 
 export default function Subscription({ navigateTo, showToast }: { navigateTo: (s: any) => void; showToast: (msg: string) => void }) {
   const { user, profile, updateProfileCustom, setAuthModalOpen } = useAuth();
@@ -66,22 +66,34 @@ export default function Subscription({ navigateTo, showToast }: { navigateTo: (s
     }
   };
 
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const handleCancelPlan = async () => {
+    setIsUpgrading(true);
+    try {
+      await cancelSubscription();
+      await updateProfileCustom({
+        plan: 'free',
+        billingCycle: undefined,
+        planExpiresAt: undefined,
+      });
+      setConfirmCancel(false);
+      showToast('Active subscription cancelled. Switched to Free Scholar tier.');
+    } catch (e: any) {
+      showToast(e.message || 'Failed to cancel subscription');
+    } finally {
+      setIsUpgrading(false);
+    }
+  };
+
   const handlePlanSelect = async (targetTier: ResourceTier) => {
     if (!user || !profile) {
       setAuthModalOpen(true);
       return;
     }
-    
+
     if (targetTier === 'free') {
-      setIsUpgrading(true);
-      try {
-        await updateProfileCustom({ plan: 'free' });
-        showToast('Switched to Free Scholar tier');
-      } catch (e: any) {
-        showToast(e.message || 'Failed to update plan');
-      } finally {
-        setIsUpgrading(false);
-      }
+      await handleCancelPlan();
       return;
     }
 
@@ -124,8 +136,40 @@ export default function Subscription({ navigateTo, showToast }: { navigateTo: (s
             </div>
             {profile?.planExpiresAt && (
               <span className="text-[11px] text-ink3 block">
-                Valid until {new Date(profile.planExpiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                Valid until {new Date(profile.planExpiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} • One-time pass (no auto-renewal)
               </span>
+            )}
+            {(userTier === 'pro' || userTier === 'infinity') && profile?.role !== 'owner' && (
+              <div className="pt-2">
+                {confirmCancel ? (
+                  <div className="inline-flex items-center gap-2 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-1.5 text-xs">
+                    <span className="text-rose-600 font-bold">Cancel paid pass now?</span>
+                    <button
+                      type="button"
+                      disabled={isUpgrading}
+                      onClick={handleCancelPlan}
+                      className="px-2.5 py-1 bg-rose-600 text-white rounded-lg font-bold text-[10px] uppercase cursor-pointer"
+                    >
+                      Confirm Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancel(false)}
+                      className="px-2 py-1 bg-surface border border-border rounded-lg text-[10px] font-bold cursor-pointer"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancel(true)}
+                    className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                  >
+                    Cancel Active Plan
+                  </button>
+                )}
+              </div>
             )}
           </div>
           
