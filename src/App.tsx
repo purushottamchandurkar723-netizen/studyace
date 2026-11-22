@@ -14,6 +14,7 @@ import { ProgressRecord, Mistake } from './types';
 import { loadItem, saveItem, cn } from './lib/utils';
 import { Check, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import appLogo from './assets/images/vidypath_app_icon_1781441846760.jpg';
 
 // Components
 import Nav from './components/Nav';
@@ -165,10 +166,9 @@ function AppInner() {
       <div className="min-h-screen bg-bg text-ink flex flex-col items-center justify-center p-8 font-sans">
         <div className="flex flex-col items-center space-y-5 text-center">
           <img 
-            src="/src/assets/images/vidypath_app_icon_1781441846760.jpg" 
-            alt="VidyPath Logo" 
+            src={appLogo} 
+            alt="Padhlo Logo" 
             className="w-20 h-20 rounded-[28px] shadow-2xl border-4 border-surface shadow-orange/10 transition-transform duration-500 animate-pulse"
-            referrerPolicy="no-referrer"
           />
           <div className="space-y-1.5">
             <h1 className="text-2xl font-display text-ink leading-tight">Padhlo</h1>

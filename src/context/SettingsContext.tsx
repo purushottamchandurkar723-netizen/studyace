@@ -74,8 +74,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
+    const fallbackTimer = setTimeout(() => {
+      setLoading(false);
+    }, 2500);
+
     const docRef = doc(db, 'app_settings', 'global');
     const unsubscribe = onSnapshot(docRef, (docSnap) => {
+      clearTimeout(fallbackTimer);
       if (docSnap.exists()) {
         const merged = { ...defaultSettings, ...(docSnap.data() as AppSettings) };
         setSettings(merged);
@@ -87,11 +92,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       }
       setLoading(false);
     }, (error) => {
+      clearTimeout(fallbackTimer);
       console.warn("Settings fetch notice:", error);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      clearTimeout(fallbackTimer);
+      unsubscribe();
+    };
   }, []);
 
   const updateSettings = async (updates: Partial<AppSettings>) => {

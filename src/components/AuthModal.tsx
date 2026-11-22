@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { X, LogIn, Mail, Lock, User, BookOpen, GraduationCap, Sparkles } from 'lucide-react';
+import { X, LogIn, Mail, Lock, User, BookOpen, GraduationCap, Sparkles, Eye, EyeOff } from 'lucide-react';
 import { cn } from '../lib/utils';
+import appLogo from '../assets/images/vidypath_app_icon_1781441846760.jpg';
 
 const AVATARS = [
   { id: 'fox', emoji: '🦊', label: 'Clever Fox', bg: 'bg-amber-100 border-amber-200 text-amber-700' },
@@ -18,16 +19,18 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
-  const { signInWithEmail, signUpWithEmail } = useAuth();
+  const { signIn, signInWithEmail, signUpWithEmail } = useAuth();
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [classVal, setClassVal] = useState('CBSE Class 10');
   const [schoolVal, setSchoolVal] = useState('');
   const [selectedAvatar, setSelectedAvatar] = useState('fox');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const [botTrap, setBotTrap] = useState('');
   const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms' | null>(null);
@@ -42,8 +45,51 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
     }
   }, [isMandatory, isSignUp]);
 
+  const mapAuthError = (err: any): string => {
+    let errMsg = err?.message || 'An authentication error occurred. Please try again.';
+    const code = err?.code;
+    if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+      errMsg = 'Invalid email or password. Please double check and try again.';
+    } else if (code === 'auth/email-already-in-use') {
+      errMsg = 'This email address already exists! Click "Sign In" above to log in with your password.';
+    } else if (code === 'auth/invalid-email') {
+      errMsg = 'Please enter a valid email address.';
+    } else if (code === 'auth/weak-password') {
+      errMsg = 'Password is too weak. Please use at least 6 characters.';
+    } else if (code === 'auth/too-many-requests') {
+      errMsg = 'Too many attempts. Please wait a few minutes and try again.';
+    } else if (code === 'auth/network-request-failed') {
+      errMsg = 'Network error while connecting to authentication servers. Please check your connection.';
+    } else if (code === 'auth/account-exists-with-different-credential') {
+      errMsg = 'An account already exists with this email using a different sign-in method.';
+    } else if (code === 'auth/unauthorized-domain') {
+      errMsg = 'This preview domain is not yet authorized for Google Sign-In in Firebase Console. Please use the Email & Password form below or authorize this domain.';
+    }
+    return errMsg;
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (loading || googleLoading) return;
+    setError(null);
+    setGoogleLoading(true);
+    try {
+      const success = await signIn(false);
+      if (success) {
+        onClose();
+      }
+    } catch (err: any) {
+      if (import.meta.env.DEV) {
+        console.error('[AuthModal] Google sign-in error:', err);
+      }
+      setError(mapAuthError(err));
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || googleLoading) return;
     if (botTrap.trim()) {
       setError('Unable to process submission.');
       return;
@@ -77,23 +123,13 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
       if (import.meta.env.DEV) {
         console.error(err);
       }
-      let errMsg = err?.message || 'An authentication error occurred';
-      if (err?.code === 'auth/user-not-found' || err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential') {
-        errMsg = 'Invalid email or password. Please double check and try again.';
-      } else if (err?.code === 'auth/email-already-in-use') {
-        errMsg = 'This email address already exists! Click "Sign In" above to log in with your password.';
-      } else if (err?.code === 'auth/invalid-email') {
-        errMsg = 'Please enter a valid email address.';
-      } else if (err?.code === 'auth/weak-password') {
-        errMsg = 'Password is too weak. Please use at least 6 characters.';
-      } else if (err?.code === 'auth/unauthorized-domain') {
-        errMsg = 'Authentication domain configuration issue. Please use the Email & Password form to sign in.';
-      }
-      setError(errMsg);
+      setError(mapAuthError(err));
     } finally {
       setLoading(false);
     }
   };
+
+  const isBusy = loading || googleLoading;
 
   return (
     <div 
@@ -104,8 +140,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
       onClick={() => { if (!isMandatory) onClose(); }}
     >
       <div 
-        className="bg-surface rounded-[36px] border border-border p-6 shadow-2xl relative overflow-y-auto text-center space-y-6 animate-scaleIn"
-        style={{ height: '601px', width: '481px', maxWidth: '100%' }}
+        className="bg-surface rounded-[36px] border border-border p-6 shadow-2xl relative overflow-y-auto text-center space-y-5 animate-scaleIn w-full max-w-[460px] max-h-[92dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         
@@ -121,12 +156,11 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         )}
 
         {/* Branding header */}
-        <div className="flex flex-col items-center pt-2 gap-2 text-center">
+        <div className="flex flex-col items-center pt-1 gap-2 text-center">
           <img 
-            src="/src/assets/images/vidypath_app_icon_1781441846760.jpg" 
+            src={appLogo} 
             alt="Padhlo Logo" 
             className="w-14 h-14 rounded-2xl shadow-xl border-2 border-surface shrink-0"
-            referrerPolicy="no-referrer"
           />
           <div>
             <h3 className="text-xl font-display tracking-tight text-ink">
@@ -142,6 +176,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface2 rounded-2xl border border-border">
           <button
             type="button"
+            disabled={isBusy}
             onClick={() => {
               setError(null);
               setIsSignUp(false);
@@ -157,6 +192,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
           </button>
           <button
             type="button"
+            disabled={isBusy}
             onClick={() => {
               setError(null);
               setIsSignUp(true);
@@ -194,7 +230,30 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
           </div>
         )}
 
+        {/* Primary Google Sign-In */}
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={isBusy}
+          className="w-full py-3 px-4 bg-surface hover:bg-surface2 border border-border rounded-2xl text-xs font-bold text-ink flex items-center justify-center gap-2.5 transition-all shadow-xs active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+        >
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+            <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.04 21.18 7.2 24 12 24Z" />
+            <path fill="#FBBC05" d="M5.03 14.04A7.18 7.18 0 0 1 4.65 12c0-.71.13-1.4.38-2.04V6.82H1.03A11.96 11.96 0 0 0 0 12c0 1.94.46 3.77 1.03 5.18l4-3.14Z" />
+            <path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.2 0 3.04 2.82 1.03 6.82l4 3.14C6.01 6.94 8.76 4.75 12 4.75Z" />
+          </svg>
+          <span>{googleLoading ? 'Connecting with Google...' : 'Continue with Google'}</span>
+        </button>
 
+        {/* Divider */}
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-border"></div>
+          <span className="shrink mx-3 text-[10px] font-black uppercase tracking-widest text-ink3">
+            or with email
+          </span>
+          <div className="flex-grow border-t border-border"></div>
+        </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4 text-left">
@@ -287,6 +346,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
               <input
                 type="email"
                 required
+                autoComplete="email"
                 placeholder="you@school.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -303,13 +363,22 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
             <div className="relative">
               <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink3" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
+                autoComplete={isSignUp ? 'new-password' : 'current-password'}
                 placeholder="At least 6 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 bg-surface2 border border-border rounded-2xl text-sm focus:border-orange focus:outline-none transition-colors"
+                className="w-full pl-10 pr-10 py-3 bg-surface2 border border-border rounded-2xl text-sm focus:border-orange focus:outline-none transition-colors"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-ink3 hover:text-ink cursor-pointer"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -329,7 +398,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
           {/* Submit button */}
           <button
             type="submit"
-            disabled={loading}
+            disabled={isBusy}
             className="w-full py-3.5 mt-2 bg-orange hover:bg-orange/95 text-white text-xs font-black uppercase tracking-widest rounded-2xl transition-all shadow-lg hover:shadow-orange/15 shadow-orange/10 flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95 cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
@@ -358,7 +427,7 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
         </form>
 
         {/* Footer toggling */}
-        <div className="text-center pt-2">
+        <div className="text-center pt-1">
           <p className="text-xs text-ink3 font-medium">
             {isSignUp ? 'Already registered?' : "First time using Padhlo?"}{' '}
             <button
@@ -367,7 +436,8 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
                 setIsSignUp(!isSignUp);
               }}
               type="button"
-              className="text-orange hover:underline font-black outline-none bg-none border-none p-0"
+              disabled={isBusy}
+              className="text-orange hover:underline font-black outline-none bg-none border-none p-0 cursor-pointer"
             >
               {isSignUp ? 'Sign In' : 'Create Student Account'}
             </button>

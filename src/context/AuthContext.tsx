@@ -262,14 +262,49 @@ const PRIVILEGED_PROFILE_FIELDS = new Set([
   'planExpiresAt',
 ]);
 
-function stripPrivilegedFields(updates: Partial<StudentProfile>): Record<string, any> {
+function stripPrivilegedFields(updates: Partial<StudentProfile> & Record<string, any>): Record<string, any> {
   const safe: Record<string, any> = {};
   for (const [key, value] of Object.entries(updates)) {
-    if (!PRIVILEGED_PROFILE_FIELDS.has(key) && value !== undefined) {
+    if (!PRIVILEGED_PROFILE_FIELDS.has(key) && key !== 'createdAt' && value !== undefined) {
       safe[key] = value;
     }
   }
   return safe;
+}
+
+function sanitizeFirestorePayload(payload: Record<string, any>): Record<string, any> {
+  const clean: Record<string, any> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (value !== undefined) {
+      if (key === 'lastPaymentId' && value === null) continue;
+      clean[key] = value;
+    }
+  }
+  return clean;
+}
+
+function mergeActiveDeviceList(existingDevices: any): Array<{
+  deviceId: string;
+  deviceLabel: string;
+  createdAt: string;
+  lastActiveAt: string;
+}> {
+  const deviceId = getOrCreateDeviceId();
+  const deviceLabel = getDeviceLabel();
+  const now = new Date().toISOString();
+  let activeDevices = Array.isArray(existingDevices)
+    ? existingDevices.filter((d: any) => d && typeof d.deviceId === 'string' && d.deviceId !== deviceId)
+    : [];
+  activeDevices.push({
+    deviceId,
+    deviceLabel,
+    createdAt: now,
+    lastActiveAt: now,
+  });
+  if (activeDevices.length > 2) {
+    activeDevices = activeDevices.slice(activeDevices.length - 2);
+  }
+  return activeDevices;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -285,6 +320,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthModalOpen, setAuthModalOpen] = useState(false);
 
   const isLoggingOut = useRef(false);
+  const completingAuthRef = useRef(false);
+  const deviceRegisteredUidRef = useRef<string | null>(null);
   const syncInProgress = useRef<Map<string, Promise<StudentProfile>>>(new Map());
   // Tracks authoritative server entitlement (role/plan/expiry) so Firestore reads cannot overwrite paid plans
   const serverEntitlementRef = useRef<{
@@ -339,31 +376,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const registerDeviceSession = async (uid: string) => {
     try {
-      const deviceId = getOrCreateDeviceId();
-      const deviceLabel = getDeviceLabel();
-      const now = new Date().toISOString();
       const userRef = doc(db, 'users', uid);
       const snap = await getDoc(userRef);
-      let activeDevices: Array<{
-        deviceId: string;
-        deviceLabel: string;
-        createdAt: string;
-        lastActiveAt: string;
-      }> = [];
-      if (snap.exists() && Array.isArray((snap.data() as any).activeDevices)) {
-        activeDevices = (snap.data() as any).activeDevices;
-      }
-      activeDevices = activeDevices.filter((d) => d.deviceId !== deviceId);
-      activeDevices.push({
-        deviceId,
-        deviceLabel,
-        createdAt: now,
-        lastActiveAt: now,
-      });
-      if (activeDevices.length > 2) {
-        activeDevices = activeDevices.slice(activeDevices.length - 2);
-      }
+      if (!snap.exists()) return;
+      const activeDevices = mergeActiveDeviceList((snap.data() as any).activeDevices);
       await setDoc(userRef, { activeDevices }, { merge: true });
+      deviceRegisteredUidRef.current = uid;
     } catch (err) {
       devTrace('[AuthContext] Device session registration notice:', err);
     }
@@ -413,13 +431,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
 
       let docExisted = false;
+      let existingDevices: any = [];
 
       // 1. Check existing Firestore profile
       try {
         const snap = await getDoc(userRef);
         if (snap.exists()) {
           docExisted = true;
-          const existingData = snap.data() as StudentProfile;
+          const rawExisting = snap.data() as any;
+          existingDevices = rawExisting.activeDevices || [];
+          const existingData = { ...rawExisting } as StudentProfile;
           if (isVerifiedOwner && existingData.role !== 'owner') {
             existingData.role = 'owner';
           }
@@ -477,27 +498,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         devTrace('[AuthContext Trace] Backend sync notice:', srvErr?.message);
       }
 
-      // 3. Persist safe user fields to Firestore
+      // 3. Persist safe user fields + register device session atomically in Firestore
+      const updatedDevices = mergeActiveDeviceList(existingDevices);
       try {
         if (!docExisted) {
-          const createPayload: Record<string, any> = {
-            ...resolvedProfile,
+          const createPayload = sanitizeFirestorePayload({
+            name: (resolvedProfile.name || verifiedName).slice(0, 120),
+            class: (resolvedProfile.class || verifiedClass).slice(0, 60),
+            school: (resolvedProfile.school || '').slice(0, 200),
+            photoURL: (resolvedProfile.photoURL || '').slice(0, 1000),
+            level: resolvedProfile.level || 'average',
+            time: typeof resolvedProfile.time === 'number' ? resolvedProfile.time : 60,
+            secondLanguage: resolvedProfile.secondLanguage || 'hindi',
+            streak: resolvedProfile.streak || { count: 0, lastActiveDate: '' },
+            isOnboarded: resolvedProfile.isOnboarded ?? true,
             role: isVerifiedOwner ? 'owner' : 'student',
             plan: 'free',
-            email: cleanEmail,
+            email: cleanEmail.slice(0, 200),
+            emailVerified: Boolean(u.emailVerified),
+            activeDevices: updatedDevices,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          };
-          for (const k of Object.keys(createPayload)) {
-            if (createPayload[k] === undefined) delete createPayload[k];
-          }
-          await setDoc(userRef, createPayload, { merge: true });
+          });
+          await setDoc(userRef, createPayload);
         } else {
-          const safeUpdate = stripPrivilegedFields(resolvedProfile);
-          safeUpdate.email = cleanEmail;
-          safeUpdate.updatedAt = serverTimestamp();
+          const safeUpdate = sanitizeFirestorePayload({
+            name: (resolvedProfile.name || verifiedName).slice(0, 120),
+            class: (resolvedProfile.class || verifiedClass).slice(0, 60),
+            school: (resolvedProfile.school || '').slice(0, 200),
+            photoURL: (resolvedProfile.photoURL || '').slice(0, 1000),
+            email: cleanEmail.slice(0, 200),
+            emailVerified: Boolean(u.emailVerified),
+            activeDevices: updatedDevices,
+            updatedAt: serverTimestamp(),
+          });
           await setDoc(userRef, safeUpdate, { merge: true });
         }
+        deviceRegisteredUidRef.current = u.uid;
       } catch (writeErr: any) {
         devTrace('[AuthContext] Firestore write error:', writeErr?.code || writeErr?.message);
         throw writeErr;
@@ -508,7 +545,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: cleanEmail,
         displayName: u.displayName || resolvedProfile.name,
         photoURL: u.photoURL || resolvedProfile.photoURL || null,
-        providerId: 'google',
+        providerId: u.providerData?.[0]?.providerId === 'password' ? 'password' : 'google',
         profile: resolvedProfile,
         updatedAt: Date.now(),
         emailVerified: Boolean(u.emailVerified),
@@ -519,13 +556,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: cleanEmail,
         displayName: u.displayName || resolvedProfile.name,
         photoURL: u.photoURL || resolvedProfile.photoURL,
-        provider: 'google',
+        provider: u.providerData?.[0]?.providerId === 'password' ? 'password' : 'google',
         profile: resolvedProfile,
         createdAt: new Date().toISOString(),
         emailVerified: Boolean(u.emailVerified),
       });
-
-      await registerDeviceSession(u.uid);
 
       try {
         await pushGuestToCloud(u.uid);
@@ -547,51 +582,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
+    let mounted = true;
 
-    // 1. Server session rehydration (verifies session state & entitlement from backend)
-    secureFetch('/api/auth/session')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.authenticated && data.user && data.profile && !isLoggingOut.current) {
-          serverEntitlementRef.current = {
-            uid: data.user.uid,
-            role: data.profile.role,
-            plan: data.profile.plan,
-            billingCycle: data.profile.billingCycle,
-            planExpiresAt: data.profile.planExpiresAt,
-            lastPaymentId: data.profile.lastPaymentId,
-          };
-          if (!auth.currentUser) {
-            const compatibleUser = createCompatibleUser(data.user);
-            setUser(compatibleUser);
-            setProfile(data.profile);
-            saveStoredSession({
-              uid: data.user.uid,
-              email: data.user.email,
-              displayName: data.user.displayName,
-              photoURL: data.user.photoURL,
-              providerId: 'local',
-              profile: data.profile,
-              updatedAt: Date.now(),
-              emailVerified: Boolean(data.user.emailVerified),
-            });
-          } else {
-            setProfile((prev) => (prev ? { ...prev, ...data.profile } : data.profile));
-          }
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        // Offline fallback handled below
-      });
-
-    // 2. Check redirect callback
+    // 1. Check Google sign-in redirect callback (if popup was blocked)
     getRedirectResult(auth)
       .then(async (credential) => {
-        if (credential?.user) {
+        if (credential?.user && mounted) {
           const u = credential.user;
+          completingAuthRef.current = true;
           try {
             const userProfile = await syncAndEnsureUserProfile(u, selectedClass);
+            if (!mounted) return;
             setUser(u);
             setProfile(userProfile);
             setAuthModalOpen(false);
@@ -600,7 +601,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               console.error('[AuthContext] Redirect sync error:', err?.message);
             }
           } finally {
-            setLoading(false);
+            completingAuthRef.current = false;
+            if (mounted) setLoading(false);
           }
         }
       })
@@ -610,8 +612,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
-    // 3. Firebase Auth listener
+    // 2. Firebase Auth listener
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
+      if (!mounted) return;
       devTrace('[AuthContext Trace] onAuthStateChanged user present:', Boolean(u));
       if (unsubscribeProfile) {
         unsubscribeProfile();
@@ -647,6 +650,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unsubscribeProfile = onSnapshot(
           userRef,
           async (docSnap) => {
+            if (!mounted) return;
+            // Defer snapshot creation/eviction while explicit sign-in / sign-up is finishing its write
+            if (completingAuthRef.current) {
+              return;
+            }
+
             let resolvedProfile: StudentProfile;
             const cleanEmail = (u.email || '').toLowerCase();
             const isVerifiedOwner = Boolean(
@@ -655,7 +664,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
             if (docSnap.exists()) {
               const rawData = docSnap.data() as any;
-              const devices = rawData.activeDevices || [];
+              const devices = Array.isArray(rawData.activeDevices) ? rawData.activeDevices : [];
               const myDeviceId = getOrCreateDeviceId();
               if (
                 devices.length > 0 &&
@@ -664,7 +673,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 await logout();
                 return;
               }
-              const data = rawData as StudentProfile;
+              deviceRegisteredUidRef.current = u.uid;
+              const data = { ...rawData } as StudentProfile;
               if (isVerifiedOwner) {
                 data.role = 'owner';
               } else if (!data.role) {
@@ -710,7 +720,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               email: u.email,
               displayName: u.displayName || resolvedProfile.name,
               photoURL: u.photoURL || resolvedProfile.photoURL || null,
-              providerId: 'google',
+              providerId: u.providerData?.[0]?.providerId === 'password' ? 'password' : 'google',
               profile: resolvedProfile,
               updatedAt: Date.now(),
               emailVerified: Boolean(u.emailVerified),
@@ -721,58 +731,85 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               email: cleanEmail,
               displayName: u.displayName || resolvedProfile.name,
               photoURL: u.photoURL || resolvedProfile.photoURL,
-              provider: 'google',
+              provider: u.providerData?.[0]?.providerId === 'password' ? 'password' : 'google',
               profile: resolvedProfile,
               createdAt: new Date().toISOString(),
               emailVerified: Boolean(u.emailVerified),
             });
           },
           () => {
-            setLoading(false);
+            if (mounted) setLoading(false);
           }
         );
       } else {
+        deviceRegisteredUidRef.current = null;
+        if (completingAuthRef.current) {
+          return;
+        }
         const cached = getStoredSession();
         if (cached && !isLoggingOut.current) {
           setUser(createCompatibleUser(cached));
           setProfile(cached.profile);
           setLoading(false);
-        } else {
-          secureFetch('/api/auth/session')
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-              if (data?.authenticated && data.user && data.profile && !isLoggingOut.current) {
-                setUser(createCompatibleUser(data.user));
-                setProfile(data.profile);
-                saveStoredSession({
-                  uid: data.user.uid,
-                  email: data.user.email,
-                  displayName: data.user.displayName,
-                  photoURL: data.user.photoURL,
-                  providerId: 'local',
-                  profile: data.profile,
-                  updatedAt: Date.now(),
-                  emailVerified: Boolean(data.user.emailVerified),
-                });
-              } else if (!cached) {
+        }
+
+        // Verify local/cookie server session once when Firebase user is absent
+        try {
+          const res = await secureFetch('/api/auth/session');
+          if (!mounted || completingAuthRef.current) return;
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.authenticated && data.user && data.profile && !isLoggingOut.current) {
+              serverEntitlementRef.current = {
+                uid: data.user.uid,
+                role: data.profile.role,
+                plan: data.profile.plan,
+                billingCycle: data.profile.billingCycle,
+                planExpiresAt: data.profile.planExpiresAt,
+                lastPaymentId: data.profile.lastPaymentId,
+              };
+              if (data.token) {
+                try {
+                  localStorage.setItem('vidypath_session_token', data.token);
+                } catch {}
+              }
+              setUser(createCompatibleUser(data.user));
+              setProfile(data.profile);
+              saveStoredSession({
+                uid: data.user.uid,
+                email: data.user.email,
+                displayName: data.user.displayName,
+                photoURL: data.user.photoURL,
+                providerId: 'local',
+                profile: data.profile,
+                updatedAt: Date.now(),
+                emailVerified: Boolean(data.user.emailVerified),
+              });
+            } else if (data && data.authenticated === false && !auth.currentUser) {
+              // Server explicitly rejected/expired local session; clear dead token so API calls don't 401 silently
+              if (cached?.providerId === 'local') {
+                saveStoredSession(null);
+                try {
+                  localStorage.removeItem('vidypath_session_token');
+                } catch {}
                 setUser(null);
                 setProfile(null);
               }
-            })
-            .catch(() => {
-              if (!cached) {
-                setUser(null);
-                setProfile(null);
-              }
-            })
-            .finally(() => {
-              setLoading(false);
-            });
+            }
+          }
+        } catch {
+          if (!cached && mounted) {
+            setUser(null);
+            setProfile(null);
+          }
+        } finally {
+          if (mounted) setLoading(false);
         }
       }
     });
 
     return () => {
+      mounted = false;
       unsubscribeAuth();
       if (unsubscribeProfile) {
         unsubscribeProfile();
@@ -792,10 +829,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
 
+    completingAuthRef.current = true;
     try {
       const credential = await signInWithPopup(auth, provider);
       if (!credential?.user) {
-        throw new Error('Google Sign-In returned without authenticated user.');
+        throw new Error('Google Sign-In returned without an authenticated user.');
       }
 
       const u = credential.user;
@@ -816,6 +854,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       throw error;
+    } finally {
+      completingAuthRef.current = false;
     }
   };
 
@@ -830,157 +870,227 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let activeUid = '';
     let isVerified = false;
 
-    // 1. Try Firebase Auth first
+    completingAuthRef.current = true;
     try {
-      const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      firebaseUser = credential.user;
-      activeUid = firebaseUser.uid;
-      isVerified = Boolean(firebaseUser.emailVerified);
+      // 1. Try Firebase Auth first
+      try {
+        const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        firebaseUser = credential.user;
+        activeUid = firebaseUser.uid;
+        isVerified = Boolean(firebaseUser.emailVerified);
 
-      // Sync verified Firebase user to server session & get authoritative plan/role
-      const idToken = await firebaseUser.getIdToken();
-      const syncRes = await secureFetch('/api/auth/register', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({}),
-      });
-      if (syncRes.ok) {
-        const data = await syncRes.json();
+        // Sync verified Firebase user to server session & get authoritative plan/role
+        const idToken = await firebaseUser.getIdToken();
+        const syncRes = await secureFetch('/api/auth/register', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            email: cleanEmail,
+            name: firebaseUser.displayName || undefined,
+          }),
+        });
+        if (syncRes.ok) {
+          const data = await syncRes.json();
+          if (data.token) {
+            try {
+              localStorage.setItem('vidypath_session_token', data.token);
+            } catch {}
+          }
+          if (data.profile) {
+            loggedInProfile = data.profile;
+          }
+        }
+      } catch (fbErr: any) {
+        if (fbErr?.code === 'auth/too-many-requests') {
+          throw new Error('Too many failed sign-in attempts. Please wait a few minutes and try again.');
+        }
+        if (fbErr?.code === 'auth/user-disabled') {
+          throw new Error('This account has been disabled.');
+        }
+        if (fbErr?.code === 'auth/invalid-email') {
+          throw fbErr;
+        }
+
+        // 2. Fall back to server password verification (e.g., if email/password provider disabled in Firebase or local account)
+        const res = await secureFetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, password }),
+        });
+
+        let data: any = null;
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+
+        if (!res.ok || !data?.success || !data.user || !data.profile) {
+          if (res.status === 429 && data?.error) {
+            throw new Error(data.error);
+          }
+          if (
+            fbErr?.code === 'auth/wrong-password' ||
+            fbErr?.code === 'auth/invalid-credential' ||
+            fbErr?.code === 'auth/user-not-found' ||
+            fbErr?.code === 'auth/operation-not-allowed'
+          ) {
+            throw new Error(data?.error || 'Invalid email or password.');
+          }
+          throw new Error(data?.error || fbErr?.message || 'Sign in failed.');
+        }
+
+        activeUid = data.user.uid;
+        loggedInProfile = data.profile;
+        isVerified = Boolean(data.user.emailVerified);
         if (data.token) {
           try {
             localStorage.setItem('vidypath_session_token', data.token);
           } catch {}
         }
-        if (data.profile) {
-          loggedInProfile = data.profile;
-        }
-      }
-    } catch (fbErr: any) {
-      // 2. Fall back to server password verification (e.g., if email/password provider disabled in Firebase)
-      const res = await secureFetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password }),
-      });
-
-      let data: any = null;
-      try {
-        data = await res.json();
-      } catch {
-        data = null;
       }
 
-      if (!res.ok || !data?.success || !data.user || !data.profile) {
-        if (
-          fbErr?.code === 'auth/wrong-password' ||
-          fbErr?.code === 'auth/invalid-credential' ||
-          fbErr?.code === 'auth/user-not-found'
-        ) {
-          throw new Error(data?.error || 'Invalid email or password.');
-        }
-        throw new Error(data?.error || fbErr?.message || 'Sign in failed.');
-      }
+      const isVerifiedOwner = Boolean(isVerified && OWNER_EMAILS.includes(cleanEmail));
 
-      activeUid = data.user.uid;
-      loggedInProfile = data.profile;
-      isVerified = Boolean(data.user.emailVerified);
-      if (data.token) {
+      if (firebaseUser) {
+        const userRef = doc(db, 'users', activeUid);
+        let docExisted = false;
+        let existingDevices: any = [];
         try {
-          localStorage.setItem('vidypath_session_token', data.token);
-        } catch {}
-      }
-    }
-
-    if (!loggedInProfile && activeUid) {
-      try {
-        const snap = await getDoc(doc(db, 'users', activeUid));
-        if (snap.exists()) {
-          loggedInProfile = snap.data() as StudentProfile;
+          const snap = await getDoc(userRef);
+          if (snap.exists()) {
+            docExisted = true;
+            const existingData = snap.data() as any;
+            existingDevices = existingData.activeDevices || [];
+            loggedInProfile = { ...(loggedInProfile || {}), ...existingData } as StudentProfile;
+          }
+        } catch {
+          // Ignore read warning
         }
-      } catch {
-        // Ignore
+
+        if (!loggedInProfile) {
+          loggedInProfile = {
+            name: (firebaseUser.displayName || cleanEmail.split('@')[0] || 'Bright Scholar').slice(0, 120),
+            class: selectedClass || 'CBSE Class 10',
+            school: '',
+            photoURL: firebaseUser.photoURL || '🦊',
+            level: 'average',
+            time: 60,
+            secondLanguage: 'hindi',
+            streak: { count: 0, lastActiveDate: '' },
+            role: isVerifiedOwner ? 'owner' : 'student',
+            plan: 'free',
+            isOnboarded: true,
+          };
+        }
+
+        const updatedDevices = mergeActiveDeviceList(existingDevices);
+        try {
+          if (!docExisted) {
+            const createPayload = sanitizeFirestorePayload({
+              name: (loggedInProfile.name || cleanEmail.split('@')[0]).slice(0, 120),
+              class: (loggedInProfile.class || selectedClass || 'CBSE Class 10').slice(0, 60),
+              school: (loggedInProfile.school || '').slice(0, 200),
+              photoURL: (loggedInProfile.photoURL || '🦊').slice(0, 1000),
+              level: loggedInProfile.level || 'average',
+              time: typeof loggedInProfile.time === 'number' ? loggedInProfile.time : 60,
+              secondLanguage: loggedInProfile.secondLanguage || 'hindi',
+              streak: loggedInProfile.streak || { count: 0, lastActiveDate: '' },
+              isOnboarded: loggedInProfile.isOnboarded ?? true,
+              role: isVerifiedOwner ? 'owner' : 'student',
+              plan: 'free',
+              email: cleanEmail.slice(0, 200),
+              emailVerified: isVerified,
+              activeDevices: updatedDevices,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(userRef, createPayload);
+          } else {
+            const safeUpdate = sanitizeFirestorePayload({
+              email: cleanEmail.slice(0, 200),
+              emailVerified: isVerified,
+              activeDevices: updatedDevices,
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(userRef, safeUpdate, { merge: true });
+          }
+          deviceRegisteredUidRef.current = activeUid;
+        } catch {
+          // Ignore non-critical sync warnings
+        }
       }
-    }
 
-    if (!loggedInProfile) {
-      loggedInProfile = {
-        name: firebaseUser?.displayName || cleanEmail.split('@')[0],
-        class: selectedClass || 'CBSE Class 10',
-        school: '',
-        photoURL: firebaseUser?.photoURL || '🦊',
-        level: 'average',
-        time: 60,
-        secondLanguage: 'hindi',
-        streak: { count: 0, lastActiveDate: '' },
-        role: 'student',
-        plan: 'free',
-        isOnboarded: true,
+      if (!loggedInProfile) {
+        loggedInProfile = {
+          name: cleanEmail.split('@')[0],
+          class: selectedClass || 'CBSE Class 10',
+          school: '',
+          photoURL: '🦊',
+          level: 'average',
+          time: 60,
+          secondLanguage: 'hindi',
+          streak: { count: 0, lastActiveDate: '' },
+          role: 'student',
+          plan: 'free',
+          isOnboarded: true,
+        };
+      }
+
+      serverEntitlementRef.current = {
+        uid: activeUid,
+        role: loggedInProfile.role,
+        plan: loggedInProfile.plan,
+        billingCycle: loggedInProfile.billingCycle,
+        planExpiresAt: loggedInProfile.planExpiresAt,
+        lastPaymentId: loggedInProfile.lastPaymentId,
       };
-    }
 
-    serverEntitlementRef.current = {
-      uid: activeUid,
-      role: loggedInProfile.role,
-      plan: loggedInProfile.plan,
-      billingCycle: loggedInProfile.billingCycle,
-      planExpiresAt: loggedInProfile.planExpiresAt,
-      lastPaymentId: loggedInProfile.lastPaymentId,
-    };
+      const resolvedUser =
+        firebaseUser ||
+        createCompatibleUser({
+          uid: activeUid,
+          email: cleanEmail,
+          displayName: loggedInProfile.name,
+          photoURL: loggedInProfile.photoURL || '',
+          emailVerified: isVerified,
+        });
 
-    const resolvedUser =
-      firebaseUser ||
-      createCompatibleUser({
+      saveStoredSession({
         uid: activeUid,
         email: cleanEmail,
-        displayName: loggedInProfile.name,
-        photoURL: loggedInProfile.photoURL || '',
+        displayName: resolvedUser.displayName,
+        photoURL: resolvedUser.photoURL || null,
+        providerId: firebaseUser ? 'password' : 'local',
+        profile: loggedInProfile,
+        updatedAt: Date.now(),
         emailVerified: isVerified,
       });
 
-    saveStoredSession({
-      uid: activeUid,
-      email: cleanEmail,
-      displayName: resolvedUser.displayName,
-      photoURL: resolvedUser.photoURL || null,
-      providerId: firebaseUser ? 'password' : 'local',
-      profile: loggedInProfile,
-      updatedAt: Date.now(),
-      emailVerified: isVerified,
-    });
+      saveStoredAccount({
+        uid: activeUid,
+        email: cleanEmail,
+        displayName: resolvedUser.displayName || loggedInProfile.name,
+        photoURL: resolvedUser.photoURL || '',
+        provider: firebaseUser ? 'password' : 'local',
+        profile: loggedInProfile,
+        createdAt: new Date().toISOString(),
+        emailVerified: isVerified,
+      });
 
-    saveStoredAccount({
-      uid: activeUid,
-      email: cleanEmail,
-      displayName: resolvedUser.displayName || loggedInProfile.name,
-      photoURL: resolvedUser.photoURL || '',
-      provider: firebaseUser ? 'password' : 'local',
-      profile: loggedInProfile,
-      createdAt: new Date().toISOString(),
-      emailVerified: isVerified,
-    });
+      setUser(resolvedUser);
+      setProfile(loggedInProfile);
+      setAuthModalOpen(false);
 
-    if (firebaseUser) {
-      try {
-        const safeUpdate = stripPrivilegedFields(loggedInProfile);
-        safeUpdate.email = cleanEmail;
-        safeUpdate.updatedAt = serverTimestamp();
-        await setDoc(doc(db, 'users', activeUid), safeUpdate, { merge: true });
-        await registerDeviceSession(activeUid);
-      } catch {
-        // Ignore non-critical sync warnings
+      if (firebaseUser) {
+        await pushGuestToCloud(activeUid).catch(() => {});
+        await pullCloudSync(activeUid).catch(() => {});
       }
-    }
-
-    setUser(resolvedUser);
-    setProfile(loggedInProfile);
-    setAuthModalOpen(false);
-
-    if (firebaseUser) {
-      await pushGuestToCloud(activeUid).catch(() => {});
-      await pullCloudSync(activeUid).catch(() => {});
+    } finally {
+      completingAuthRef.current = false;
     }
   };
 
@@ -1001,155 +1111,192 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let activeUid = '';
     let serverProfile: StudentProfile | null = null;
 
-    // 1. Try creating Firebase Auth account first
+    completingAuthRef.current = true;
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-      firebaseUser = userCredential.user;
-      activeUid = firebaseUser.uid;
-
+      // 1. Try creating Firebase Auth account first
       try {
-        await updateProfile(firebaseUser, {
-          displayName: name.trim(),
-          photoURL: photoURL || '🦊',
-        });
-      } catch {}
+        const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        firebaseUser = userCredential.user;
+        activeUid = firebaseUser.uid;
 
-      try {
-        await sendEmailVerification(firebaseUser);
-      } catch {}
+        try {
+          await updateProfile(firebaseUser, {
+            displayName: name.trim(),
+            photoURL: photoURL || '🦊',
+          });
+        } catch {}
 
-      const idToken = await firebaseUser.getIdToken();
-      const res = await secureFetch('/api/auth/register', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          name: name.trim(),
-          classVal: classVal || 'CBSE Class 10',
-          schoolVal: schoolVal?.trim() || '',
-          photoURL: photoURL || '🦊',
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.token) {
-          try {
-            localStorage.setItem('vidypath_session_token', data.token);
-          } catch {}
-        }
-        if (data.profile) serverProfile = data.profile;
-      }
-    } catch (fbErr: any) {
-      if (fbErr?.code === 'auth/operation-not-allowed') {
-        // Register securely on backend when Firebase email/password signup is disabled
+        try {
+          await sendEmailVerification(firebaseUser);
+        } catch {}
+
+        const idToken = await firebaseUser.getIdToken();
         const res = await secureFetch('/api/auth/register', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
           body: JSON.stringify({
-            email: cleanEmail,
-            password,
             name: name.trim(),
             classVal: classVal || 'CBSE Class 10',
             schoolVal: schoolVal?.trim() || '',
             photoURL: photoURL || '🦊',
           }),
         });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.success || !data.user?.uid) {
-          throw new Error(data?.error || 'Could not create account.');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.token) {
+            try {
+              localStorage.setItem('vidypath_session_token', data.token);
+            } catch {}
+          }
+          if (data.profile) serverProfile = data.profile;
         }
-        activeUid = data.user.uid;
-        serverProfile = data.profile;
-        if (data.token) {
-          try {
-            localStorage.setItem('vidypath_session_token', data.token);
-          } catch {}
+      } catch (fbErr: any) {
+        if (
+          fbErr?.code === 'auth/operation-not-allowed' ||
+          fbErr?.code === 'auth/configuration-not-found'
+        ) {
+          // Register securely on backend when Firebase email/password signup is disabled
+          const res = await secureFetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: cleanEmail,
+              password,
+              name: name.trim(),
+              classVal: classVal || 'CBSE Class 10',
+              schoolVal: schoolVal?.trim() || '',
+              photoURL: photoURL || '🦊',
+            }),
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data?.success || !data.user?.uid) {
+            throw new Error(data?.error || 'Could not create account.');
+          }
+          activeUid = data.user.uid;
+          serverProfile = data.profile;
+          if (data.token) {
+            try {
+              localStorage.setItem('vidypath_session_token', data.token);
+            } catch {}
+          }
+        } else {
+          throw fbErr;
         }
-      } else {
-        throw fbErr;
       }
-    }
 
-    const studentProfile: StudentProfile = serverProfile || {
-      name: name.trim(),
-      class: classVal || 'CBSE Class 10',
-      school: schoolVal?.trim() || '',
-      photoURL: photoURL || '🦊',
-      level: 'average',
-      time: 60,
-      secondLanguage: 'hindi',
-      streak: { count: 0, lastActiveDate: '' },
-      role: 'student',
-      plan: 'free',
-      isOnboarded: true,
-    };
+      const studentProfile: StudentProfile = serverProfile || {
+        name: name.trim().slice(0, 120),
+        class: (classVal || 'CBSE Class 10').slice(0, 60),
+        school: (schoolVal?.trim() || '').slice(0, 200),
+        photoURL: (photoURL || '🦊').slice(0, 1000),
+        level: 'average',
+        time: 60,
+        secondLanguage: 'hindi',
+        streak: { count: 0, lastActiveDate: '' },
+        role: 'student',
+        plan: 'free',
+        isOnboarded: true,
+      };
 
-    const initialVerified = Boolean(firebaseUser?.emailVerified);
+      const initialVerified = Boolean(firebaseUser?.emailVerified);
+      const isVerifiedOwner = Boolean(initialVerified && OWNER_EMAILS.includes(cleanEmail));
 
-    if (firebaseUser) {
-      try {
-        await setDoc(doc(db, 'users', activeUid), {
-          ...studentProfile,
-          role: studentProfile.role || 'student',
-          plan: 'free',
+      if (firebaseUser) {
+        const userRef = doc(db, 'users', activeUid);
+        try {
+          const snap = await getDoc(userRef);
+          const updatedDevices = mergeActiveDeviceList(snap.exists() ? (snap.data() as any).activeDevices : []);
+          if (!snap.exists()) {
+            const createPayload = sanitizeFirestorePayload({
+              name: studentProfile.name.slice(0, 120),
+              class: studentProfile.class.slice(0, 60),
+              school: (studentProfile.school || '').slice(0, 200),
+              photoURL: (studentProfile.photoURL || '🦊').slice(0, 1000),
+              level: studentProfile.level || 'average',
+              time: typeof studentProfile.time === 'number' ? studentProfile.time : 60,
+              secondLanguage: studentProfile.secondLanguage || 'hindi',
+              streak: studentProfile.streak || { count: 0, lastActiveDate: '' },
+              isOnboarded: true,
+              role: isVerifiedOwner ? 'owner' : 'student',
+              plan: 'free',
+              email: cleanEmail.slice(0, 200),
+              emailVerified: initialVerified,
+              activeDevices: updatedDevices,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(userRef, createPayload);
+          } else {
+            const safeUpdate = sanitizeFirestorePayload({
+              name: studentProfile.name.slice(0, 120),
+              class: studentProfile.class.slice(0, 60),
+              school: (studentProfile.school || '').slice(0, 200),
+              photoURL: (studentProfile.photoURL || '🦊').slice(0, 1000),
+              isOnboarded: true,
+              email: cleanEmail.slice(0, 200),
+              emailVerified: initialVerified,
+              activeDevices: updatedDevices,
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(userRef, safeUpdate, { merge: true });
+          }
+          deviceRegisteredUidRef.current = activeUid;
+        } catch {}
+      }
+
+      serverEntitlementRef.current = {
+        uid: activeUid,
+        role: studentProfile.role,
+        plan: studentProfile.plan,
+        billingCycle: studentProfile.billingCycle,
+        planExpiresAt: studentProfile.planExpiresAt,
+      };
+
+      const resolvedUser =
+        firebaseUser ||
+        createCompatibleUser({
+          uid: activeUid,
           email: cleanEmail,
+          displayName: name.trim(),
+          photoURL: studentProfile.photoURL || '',
           emailVerified: initialVerified,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
         });
-        await registerDeviceSession(activeUid);
-      } catch {}
-    }
 
-    serverEntitlementRef.current = {
-      uid: activeUid,
-      role: studentProfile.role,
-      plan: studentProfile.plan,
-      billingCycle: studentProfile.billingCycle,
-      planExpiresAt: studentProfile.planExpiresAt,
-    };
-
-    const resolvedUser =
-      firebaseUser ||
-      createCompatibleUser({
+      saveStoredAccount({
         uid: activeUid,
         email: cleanEmail,
         displayName: name.trim(),
         photoURL: studentProfile.photoURL || '',
+        provider: firebaseUser ? 'password' : 'local',
+        profile: studentProfile,
+        createdAt: new Date().toISOString(),
         emailVerified: initialVerified,
       });
 
-    saveStoredAccount({
-      uid: activeUid,
-      email: cleanEmail,
-      displayName: name.trim(),
-      photoURL: studentProfile.photoURL || '',
-      provider: firebaseUser ? 'password' : 'local',
-      profile: studentProfile,
-      createdAt: new Date().toISOString(),
-      emailVerified: initialVerified,
-    });
+      saveStoredSession({
+        uid: activeUid,
+        email: cleanEmail,
+        displayName: name.trim(),
+        photoURL: studentProfile.photoURL || '',
+        providerId: firebaseUser ? 'password' : 'local',
+        profile: studentProfile,
+        updatedAt: Date.now(),
+        emailVerified: initialVerified,
+      });
 
-    saveStoredSession({
-      uid: activeUid,
-      email: cleanEmail,
-      displayName: name.trim(),
-      photoURL: studentProfile.photoURL || '',
-      providerId: firebaseUser ? 'password' : 'local',
-      profile: studentProfile,
-      updatedAt: Date.now(),
-      emailVerified: initialVerified,
-    });
+      setUser(resolvedUser);
+      setProfile(studentProfile);
+      setAuthModalOpen(false);
 
-    setUser(resolvedUser);
-    setProfile(studentProfile);
-    setAuthModalOpen(false);
-
-    if (firebaseUser) {
-      await pushGuestToCloud(activeUid).catch(() => {});
-      await pullCloudSync(activeUid).catch(() => {});
+      if (firebaseUser) {
+        await pushGuestToCloud(activeUid).catch(() => {});
+        await pullCloudSync(activeUid).catch(() => {});
+      }
+    } finally {
+      completingAuthRef.current = false;
     }
   };
 

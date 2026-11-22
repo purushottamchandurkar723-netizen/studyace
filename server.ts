@@ -51,6 +51,7 @@ app.use(
   helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
   })
 );
 
@@ -216,7 +217,8 @@ const apiLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 25,
+  max: 40,
+  skip: (req) => req.method === "GET" && req.path === "/session",
   standardHeaders: true,
   legacyHeaders: false,
   validate: false,
@@ -318,7 +320,8 @@ async function getFirebasePublicCerts(): Promise<Record<string, string>> {
     return cachedFirebaseCerts;
   }
   const resp = await fetch(
-    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+    "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+    { signal: AbortSignal.timeout(6000) }
   );
   if (!resp.ok) {
     throw new Error(`Unable to fetch Firebase public certificates (${resp.status})`);
@@ -842,6 +845,9 @@ app.post("/api/auth/register", async (req, res) => {
         : null;
 
     if (!fbIdentity) {
+      if (bearer && !bearer.startsWith("sess_") && !email && !password) {
+        return res.status(401).json({ error: "Invalid or expired Firebase authentication token." });
+      }
       if (!email || typeof email !== "string" || !email.includes("@") || email.length > 200) {
         return res.status(400).json({ error: "A valid email address is required." });
       }
