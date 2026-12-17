@@ -127,47 +127,118 @@ export default function PaymentModal({
     loadOrder(clean);
   };
 
+  const loadRazorpayCheckoutScript = (): Promise<boolean> => {
+    if (typeof window === 'undefined') return Promise.resolve(false);
+    if ((window as any).Razorpay) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(true), { once: true });
+        existing.addEventListener('error', () => resolve(false), { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
+  const finalizeVerifiedPayment = async (
+    paymentId: string,
+    signature?: string,
+    verifiedOrderId?: string
+  ) => {
+    if (!order || !user) return;
+    const transaction = await verifyAndFinalizePayment({
+      orderId: verifiedOrderId || order.id,
+      paymentId,
+      signature,
+      orderToken: order.orderToken,
+      plan: order.plan,
+      billingCycle: order.billingCycle,
+      amount: order.amount,
+      userId: user.uid,
+      userEmail: user.email || 'student@vidypath.edu.in',
+      userName: profile?.name || user.displayName || 'Student',
+      method: activeMethod,
+      couponCode: appliedCoupon?.code,
+      discountAmount: appliedCoupon?.discount || 0
+    });
+
+    await updateProfileCustom({
+      plan: order.plan,
+      lastPaymentId: transaction.id,
+      billingCycle: order.billingCycle,
+      planExpiresAt: (transaction as any).planExpiresAt
+    });
+
+    setCompletedTx(transaction);
+    setStep('success');
+    showToast(`🎉 Welcome to ${order.plan.toUpperCase()}! Your account has been upgraded.`);
+    if (onPaymentSuccess) {
+      onPaymentSuccess(transaction);
+    }
+  };
+
   const handleProcessPayment = async () => {
     if (!order || !user) return;
 
     setStep('processing');
 
     try {
-      // Simulate real bank/gateway processing latency
-      await new Promise(r => setTimeout(r, 1800));
+      if (!order.isSandbox && order.keyId) {
+        const sdkLoaded = await loadRazorpayCheckoutScript();
+        if (!sdkLoaded || !(window as any).Razorpay) {
+          throw new Error('Unable to load Razorpay Checkout SDK. Check your connection.');
+        }
 
-      const generatedPayId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
-
-      // Finalize and verify payment via backend
-      const transaction = await verifyAndFinalizePayment({
-        orderId: order.id,
-        paymentId: generatedPayId,
-        orderToken: (order as any).orderToken,
-        plan: order.plan,
-        billingCycle: order.billingCycle,
-        amount: order.amount,
-        userId: user.uid,
-        userEmail: user.email || 'student@vidypath.edu.in',
-        userName: profile?.name || user.displayName || 'Student',
-        method: activeMethod,
-        couponCode: appliedCoupon?.code,
-        discountAmount: appliedCoupon?.discount || 0
-      });
-
-      // Update in-memory auth context profile immediately
-      await updateProfileCustom({
-        plan: order.plan,
-        lastPaymentId: transaction.id,
-        billingCycle: order.billingCycle,
-        planExpiresAt: (transaction as any).planExpiresAt
-      });
-
-      setCompletedTx(transaction);
-      setStep('success');
-      showToast(`🎉 Welcome to ${order.plan.toUpperCase()}! Your account has been upgraded.`);
-      if (onPaymentSuccess) {
-        onPaymentSuccess(transaction);
+        await new Promise<void>((resolve, reject) => {
+          const rzp = new (window as any).Razorpay({
+            key: order.keyId,
+            amount: order.amountInPaise,
+            currency: order.currency || 'INR',
+            name: 'Padhlo Education',
+            description: `${targetPlan === 'infinity' ? 'Infinity VIP Pass' : 'Pro Scholar Pass'} (${billingCycle})`,
+            order_id: order.id,
+            prefill: {
+              name: profile?.name || user.displayName || 'Student',
+              email: user.email || '',
+            },
+            theme: { color: '#ea580c' },
+            handler: async (resp: any) => {
+              try {
+                await finalizeVerifiedPayment(
+                  resp.razorpay_payment_id,
+                  resp.razorpay_signature,
+                  resp.razorpay_order_id || order.id
+                );
+                resolve();
+              } catch (verifyErr) {
+                reject(verifyErr);
+              }
+            },
+            modal: {
+              ondismiss: () => {
+                setStep('checkout');
+                resolve();
+              },
+            },
+          });
+          rzp.on('payment.failed', (failResp: any) => {
+            reject(new Error(failResp?.error?.description || 'Payment failed in Razorpay Checkout.'));
+          });
+          rzp.open();
+        });
+        return;
       }
+
+      // Sandbox checkout flow when Razorpay live keys are not configured
+      await new Promise(r => setTimeout(r, 1200));
+      const generatedPayId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+      await finalizeVerifiedPayment(generatedPayId);
     } catch (err: any) {
       setStep('checkout');
       showToast('❌ Payment verification failed: ' + err.message);

@@ -4,28 +4,39 @@ import os from "os";
 import express from "express";
 import crypto from "crypto";
 import dotenv from "dotenv";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 
 dotenv.config();
 
-const IS_PROD = process.env.NODE_ENV === "production";
+const runningCompiledServer = (() => {
+  try {
+    const base = path.basename(process.argv[1] || "");
+    return base === "server.mjs" || base === "server.cjs";
+  } catch {
+    return false;
+  }
+})();
 const isServerlessEnv = Boolean(
   process.env.VERCEL ||
     process.env.NETLIFY ||
     process.env.AWS_LAMBDA_FUNCTION_NAME ||
     process.env.SERVERLESS
 );
+const IS_PROD =
+  process.env.NODE_ENV === "production" ||
+  (process.env.NODE_ENV !== "development" &&
+    (isServerlessEnv || runningCompiledServer));
 
 // Fallback APP_URL initialization only for non-production local development
 if (!process.env.APP_URL && !IS_PROD && !isServerlessEnv) {
-  process.env.APP_URL = "http://localhost:3000";
+  process.env.APP_URL = `http://localhost:${Number(process.env.PORT) || 3000}`;
 }
 
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import helmet from "helmet";
-import rateLimit from "express-rate-limit";
-
 const app = express();
-const FIREBASE_PROJECT_ID = "gen-lang-client-0450559965";
+const FIREBASE_PROJECT_ID =
+  (process.env.FIREBASE_PROJECT_ID || "").trim() || "gen-lang-client-0450559965";
 const OWNER_EMAILS = new Set([
   "purushottamchandurkar723@gmail.com",
   "prasadchandurkar5@gmail.com",
@@ -67,12 +78,14 @@ app.use(
 
 // Allowed Origin List for CORS & CSRF checks
 function getAllowedOrigins(): Set<string> {
-  const origins = new Set<string>([
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://ais-dev-ewdhniowflgpo4ybuovkdo-779896374660.asia-east1.run.app",
-    "https://ais-pre-ewdhniowflgpo4ybuovkdo-779896374660.asia-east1.run.app",
-  ]);
+  const origins = new Set<string>();
+  if (!IS_PROD) {
+    const port = Number(process.env.PORT) || 3000;
+    origins.add("http://localhost:3000");
+    origins.add("http://127.0.0.1:3000");
+    origins.add(`http://localhost:${port}`);
+    origins.add(`http://127.0.0.1:${port}`);
+  }
   const normalizeEnvUrl = (raw?: string) => {
     if (!raw) return undefined;
     const trimmed = raw.trim();
@@ -124,7 +137,10 @@ function isOriginAllowed(
     if (
       reqHost &&
       parsed.host.toLowerCase() === reqHost &&
-      (parsed.protocol === "https:" || !IS_PROD)
+      (parsed.protocol === "https:" ||
+        !IS_PROD ||
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1")
     ) {
       return true;
     }
@@ -241,6 +257,11 @@ app.use("/api/check-answer-image", aiLimiter);
 app.use("/api/generate-planner", aiLimiter);
 app.use("/api/cbse-news", aiLimiter);
 
+// Health Check Endpoint (used by pre-flight probes and container readiness checks)
+app.get("/api/health", (_req, res) => {
+  return res.json({ ok: true, timestamp: new Date().toISOString() });
+});
+
 // Safe Audit Logger (never logs secrets, tokens, or raw PII)
 function maskEmail(email?: string): string {
   if (!email || !email.includes("@")) return "unknown";
@@ -280,35 +301,101 @@ function verifyPassword(password: string, storedHash: string): boolean {
   }
 }
 
-// Per-account Login Brute-Force Lockout
+// Optional Upstash Redis REST Store (zero extra npm dependencies, serverless-persistent)
+function getRedisConfig() {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || "").trim().replace(/\/+$/, "");
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  return { url, token, enabled: Boolean(url && token) };
+}
+
+function isRedisConfigured(): boolean {
+  return getRedisConfig().enabled;
+}
+
+async function redisCommand<T = any>(args: (string | number)[]): Promise<T | null> {
+  const { url, token, enabled } = getRedisConfig();
+  if (!enabled) return null;
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!resp.ok) return null;
+    const data: any = await resp.json().catch(() => null);
+    if (!data || data.error) return null;
+    return (data.result ?? null) as T | null;
+  } catch {
+    return null;
+  }
+}
+
+async function redisGetJson<T>(key: string): Promise<T | null> {
+  const raw = await redisCommand<string>(["GET", key]);
+  if (!raw || typeof raw !== "string") return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function redisSetJson(key: string, value: unknown, ttlSec?: number): Promise<void> {
+  const payload = JSON.stringify(value);
+  if (ttlSec && ttlSec > 0) {
+    await redisCommand(["SET", key, payload, "EX", Math.ceil(ttlSec)]);
+  } else {
+    await redisCommand(["SET", key, payload]);
+  }
+}
+
+function sha256Hex(val: string): string {
+  return crypto.createHash("sha256").update(val).digest("hex");
+}
+
+// Per-account Login Brute-Force Lockout (in-memory + Redis when configured)
 const failedLoginTracker = new Map<
   string,
   { count: number; blockedUntil: number }
 >();
 
-function checkAccountLockout(email: string): number {
-  const entry = failedLoginTracker.get(email);
+async function checkAccountLockoutAsync(email: string): Promise<number> {
+  const entry =
+    failedLoginTracker.get(email) ||
+    (await redisGetJson<{ count: number; blockedUntil: number }>(`vp:lockout:${email}`));
   if (!entry) return 0;
   if (Date.now() < entry.blockedUntil) {
     return Math.ceil((entry.blockedUntil - Date.now()) / 1000);
   }
   if (entry.blockedUntil && Date.now() >= entry.blockedUntil) {
     failedLoginTracker.delete(email);
+    await redisCommand(["DEL", `vp:lockout:${email}`]);
   }
   return 0;
 }
 
-function recordFailedLogin(email: string) {
-  const cur = failedLoginTracker.get(email) || { count: 0, blockedUntil: 0 };
+async function recordFailedLoginAsync(email: string): Promise<void> {
+  const cur =
+    failedLoginTracker.get(email) ||
+    (await redisGetJson<{ count: number; blockedUntil: number }>(`vp:lockout:${email}`)) || {
+      count: 0,
+      blockedUntil: 0,
+    };
   cur.count += 1;
   if (cur.count >= 8) {
     cur.blockedUntil = Date.now() + 15 * 60 * 1000;
   }
   failedLoginTracker.set(email, cur);
+  await redisSetJson(`vp:lockout:${email}`, cur, 15 * 60);
 }
 
-function clearFailedLogin(email: string) {
+async function clearFailedLoginAsync(email: string): Promise<void> {
   failedLoginTracker.delete(email);
+  await redisCommand(["DEL", `vp:lockout:${email}`]);
 }
 
 // Google Public Certs Cache for Cryptographic Firebase ID Token Verification
@@ -460,6 +547,50 @@ function saveStoredServerUsers(users: Record<string, any>) {
   writeJsonFile(AUTH_FILE, users);
 }
 
+async function getUserAccountAsync(uid?: string, email?: string): Promise<any | null> {
+  if (isRedisConfigured()) {
+    if (uid) {
+      const byUid = await redisGetJson<any>(`vp:user:uid:${uid}`);
+      if (byUid) return byUid;
+    }
+    if (email) {
+      const byEmail = await redisGetJson<any>(`vp:user:email:${email.toLowerCase().trim()}`);
+      if (byEmail) return byEmail;
+    }
+  }
+  const users = getStoredServerUsers();
+  return (uid && users[uid]) || (email ? users[email.toLowerCase().trim()] : undefined) || null;
+}
+
+async function saveUserAccountAsync(account: any): Promise<void> {
+  const users = getStoredServerUsers();
+  if (account.uid) users[account.uid] = account;
+  if (account.email) users[account.email.toLowerCase().trim()] = account;
+  saveStoredServerUsers(users);
+
+  if (isRedisConfigured()) {
+    const writes: Promise<void>[] = [];
+    if (account.uid) writes.push(redisSetJson(`vp:user:uid:${account.uid}`, account));
+    if (account.email) {
+      writes.push(redisSetJson(`vp:user:email:${account.email.toLowerCase().trim()}`, account));
+    }
+    await Promise.all(writes);
+  }
+}
+
+async function deleteUserAccountAsync(uid: string, email?: string): Promise<void> {
+  const users = getStoredServerUsers();
+  delete users[uid];
+  if (email) delete users[email.toLowerCase().trim()];
+  saveStoredServerUsers(users);
+
+  if (isRedisConfigured()) {
+    const dels: Promise<any>[] = [redisCommand(["DEL", `vp:user:uid:${uid}`])];
+    if (email) dels.push(redisCommand(["DEL", `vp:user:email:${email.toLowerCase().trim()}`]));
+    await Promise.all(dels);
+  }
+}
+
 function loadStoredSessions(): Map<string, ServerSession> {
   const map = new Map<string, ServerSession>();
   const data = readJsonFile<Record<string, ServerSession>>(SESSIONS_FILE, {});
@@ -490,6 +621,78 @@ const activeSessions = loadStoredSessions();
 const revokedSessionTokens = new Set<string>();
 const deletedUserUids = new Set<string>();
 
+async function isTokenRevokedAsync(token: string): Promise<boolean> {
+  if (revokedSessionTokens.has(token)) return true;
+  if (isRedisConfigured()) {
+    const flag = await redisCommand<string>(["GET", `vp:revoked:${sha256Hex(token)}`]);
+    if (flag) {
+      revokedSessionTokens.add(token);
+      return true;
+    }
+  }
+  return false;
+}
+
+async function revokeTokenAsync(token: string): Promise<void> {
+  revokedSessionTokens.add(token);
+  activeSessions.delete(token);
+  saveStoredSessions(activeSessions);
+  if (isRedisConfigured()) {
+    await redisCommand([
+      "SET",
+      `vp:revoked:${sha256Hex(token)}`,
+      "1",
+      "EX",
+      Math.ceil(SESSION_TTL_MS / 1000),
+    ]);
+    await redisCommand(["DEL", `vp:sess:${sha256Hex(token)}`]);
+  }
+}
+
+async function isUidDeletedAsync(uid: string): Promise<boolean> {
+  if (deletedUserUids.has(uid)) return true;
+  if (isRedisConfigured()) {
+    const flag = await redisCommand<string>(["GET", `vp:deleted:${uid}`]);
+    if (flag) {
+      deletedUserUids.add(uid);
+      return true;
+    }
+  }
+  return false;
+}
+
+async function markUidDeletedAsync(uid: string): Promise<void> {
+  deletedUserUids.add(uid);
+  if (isRedisConfigured()) {
+    await redisCommand(["SET", `vp:deleted:${uid}`, "1", "EX", 30 * 24 * 60 * 60]);
+  }
+}
+
+async function persistSessionAsync(session: ServerSession): Promise<void> {
+  activeSessions.set(session.token, session);
+  saveStoredSessions(activeSessions);
+  if (isRedisConfigured()) {
+    await redisSetJson(
+      `vp:sess:${sha256Hex(session.token)}`,
+      session,
+      Math.ceil(SESSION_TTL_MS / 1000)
+    );
+  }
+}
+
+async function getSessionAsync(token: string): Promise<ServerSession | null> {
+  const local = activeSessions.get(token);
+  if (local) return local;
+  if (isRedisConfigured()) {
+    const remote = await redisGetJson<ServerSession>(`vp:sess:${sha256Hex(token)}`);
+    if (remote && (!remote.expiresAt || remote.expiresAt > Date.now())) {
+      activeSessions.set(token, remote);
+      return remote;
+    }
+  }
+  return null;
+}
+
 interface SignedSessionPayload {
   jti: string;
   uid: string;
@@ -501,6 +704,7 @@ interface SignedSessionPayload {
   plan: AuthContextInfo["plan"];
   billingCycle?: "monthly" | "quarterly" | "annual";
   planExpiresAt?: string;
+  iat?: number;
   exp: number;
 }
 
@@ -517,6 +721,7 @@ function createSignedSessionToken(session: ServerSession): string {
     plan: effective.plan,
     billingCycle: session.profile?.billingCycle,
     planExpiresAt: session.profile?.planExpiresAt,
+    iat: session.updatedAt || Date.now(),
     exp: session.expiresAt,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -692,35 +897,59 @@ declare global {
 }
 
 async function resolveAuth(req: express.Request): Promise<AuthContextInfo | null> {
+  const sessToken = extractSessionToken(req);
+  const validSessToken =
+    sessToken && !(await isTokenRevokedAsync(sessToken)) ? sessToken : null;
+
   // 1. Check Bearer JWT as Firebase ID Token (stateless RS256 verification)
   const bearer = extractBearerToken(req);
   if (bearer && !bearer.startsWith("sess_")) {
     const fb = await verifyFirebaseIdToken(bearer);
     if (fb) {
-      const users = getStoredServerUsers();
-      const existing = users[fb.uid] || (fb.email ? users[fb.email] : undefined);
+      if (await isUidDeletedAsync(fb.uid)) return null;
+      const existing = await getUserAccountAsync(fb.uid, fb.email);
       const isVerifiedOwner =
         fb.emailVerified && OWNER_EMAILS.has(fb.email);
       const role: AuthContextInfo["role"] = isVerifiedOwner
         ? "owner"
         : existing?.profile?.role || "student";
-      const { plan, isExpired } = getEffectivePlan(
-        existing?.profile || { role, plan: "free" }
-      );
+
+      // Check signed session token if supplied for same uid (preserves stateless plan upgrades across lambdas)
+      let mergedProfile: any = existing?.profile
+        ? { ...existing.profile, role }
+        : { role, plan: "free" };
+
+      if (validSessToken) {
+        const signed = verifySignedSessionToken(validSessToken);
+        if (signed && signed.uid === fb.uid && !(await isUidDeletedAsync(signed.uid))) {
+          const existingUpdatedMs = existing?.updatedAt
+            ? new Date(existing.updatedAt).getTime()
+            : 0;
+          if (!existing?.profile || (signed.iat || 0) >= existingUpdatedMs) {
+            mergedProfile = {
+              ...mergedProfile,
+              plan: signed.plan,
+              billingCycle: signed.billingCycle,
+              planExpiresAt: signed.planExpiresAt,
+            };
+          }
+          req.sessionToken = validSessToken;
+        }
+      }
+
+      const { plan, isExpired } = getEffectivePlan(mergedProfile);
       if (isExpired && existing?.profile) {
         existing.profile.plan = "free";
         existing.profile.planExpiresAt = undefined;
-        users[existing.uid] = existing;
-        if (existing.email) users[existing.email] = existing;
-        saveStoredServerUsers(users);
+        await saveUserAccountAsync(existing);
       }
       return {
         uid: fb.uid,
         email: fb.email || existing?.email || "",
         role,
         plan,
-        billingCycle: existing?.profile?.billingCycle,
-        planExpiresAt: existing?.profile?.planExpiresAt,
+        billingCycle: mergedProfile?.billingCycle,
+        planExpiresAt: mergedProfile?.planExpiresAt,
         emailVerified: fb.emailVerified,
         displayName:
           existing?.profile?.name || fb.name || fb.email.split("@")[0] || "Student",
@@ -728,18 +957,17 @@ async function resolveAuth(req: express.Request): Promise<AuthContextInfo | null
     }
   }
 
-  // 2. Check Server Session Token (warm cache + stateless HMAC verification across Vercel lambdas)
-  const sessToken = extractSessionToken(req);
-  if (sessToken && !revokedSessionTokens.has(sessToken)) {
-    if (activeSessions.has(sessToken)) {
-      const sess = activeSessions.get(sessToken)!;
+  // 2. Check Server Session Token (warm cache + Redis + stateless HMAC verification across lambdas)
+  if (validSessToken) {
+    const sess = await getSessionAsync(validSessToken);
+    if (sess) {
+      if (await isUidDeletedAsync(sess.uid)) return null;
       if (sess.expiresAt && sess.expiresAt <= Date.now()) {
-        activeSessions.delete(sessToken);
+        activeSessions.delete(validSessToken);
         saveStoredSessions(activeSessions);
         return null;
       }
-      const users = getStoredServerUsers();
-      const stored = users[sess.uid] || (sess.user?.email ? users[sess.user.email] : undefined);
+      const stored = await getUserAccountAsync(sess.uid, sess.user?.email);
       const activeProfile = stored?.profile || sess.profile;
       const { plan, isExpired } = getEffectivePlan(activeProfile);
       if (isExpired && activeProfile) {
@@ -747,14 +975,12 @@ async function resolveAuth(req: express.Request): Promise<AuthContextInfo | null
         activeProfile.planExpiresAt = undefined;
         if (stored) {
           stored.profile = activeProfile;
-          users[stored.uid] = stored;
-          if (stored.email) users[stored.email] = stored;
-          saveStoredServerUsers(users);
+          await saveUserAccountAsync(stored);
         }
         sess.profile = activeProfile;
-        saveStoredSessions(activeSessions);
+        await persistSessionAsync(sess);
       }
-      req.sessionToken = sessToken;
+      req.sessionToken = validSessToken;
       return {
         uid: sess.uid,
         email: sess.user?.email || stored?.email || "",
@@ -767,19 +993,25 @@ async function resolveAuth(req: express.Request): Promise<AuthContextInfo | null
       };
     }
 
-    const signed = verifySignedSessionToken(sessToken);
-    if (signed) {
-      const users = getStoredServerUsers();
-      const stored = users[signed.uid] || (signed.email ? users[signed.email] : undefined);
-      const activeProfile = stored?.profile || {
-        role: signed.role,
-        plan: signed.plan,
-        billingCycle: signed.billingCycle,
-        planExpiresAt: signed.planExpiresAt,
-        name: signed.displayName,
-      };
+    const signed = verifySignedSessionToken(validSessToken);
+    if (signed && !(await isUidDeletedAsync(signed.uid))) {
+      const stored = await getUserAccountAsync(signed.uid, signed.email);
+      const storedUpdatedMs = stored?.updatedAt
+        ? new Date(stored.updatedAt).getTime()
+        : 0;
+      const useStored = Boolean(stored?.profile) && storedUpdatedMs > (signed.iat || 0);
+      const activeProfile = useStored
+        ? stored.profile
+        : {
+            ...(stored?.profile || {}),
+            role: stored?.profile?.role || signed.role,
+            plan: signed.plan,
+            billingCycle: signed.billingCycle,
+            planExpiresAt: signed.planExpiresAt,
+            name: stored?.profile?.name || signed.displayName,
+          };
       const { plan } = getEffectivePlan(activeProfile);
-      req.sessionToken = sessToken;
+      req.sessionToken = validSessToken;
       return {
         uid: signed.uid,
         email: stored?.email || signed.email || "",
@@ -857,9 +1089,7 @@ app.post("/api/auth/register", async (req, res) => {
     }
 
     const cleanEmail = (fbIdentity?.email || String(email)).trim().toLowerCase();
-    const users = getStoredServerUsers();
-    const existing =
-      (fbIdentity?.uid && users[fbIdentity.uid]) || users[cleanEmail];
+    const existing = await getUserAccountAsync(fbIdentity?.uid, cleanEmail);
 
     // If registering a new local account on an existing email with wrong password -> reject
     if (!fbIdentity && existing && existing.passwordHash) {
@@ -943,9 +1173,7 @@ app.post("/api/auth/register", async (req, res) => {
       updatedAt: new Date().toISOString(),
     };
 
-    users[cleanEmail] = account;
-    users[uid] = account;
-    saveStoredServerUsers(users);
+    await saveUserAccountAsync(account);
 
     const now = Date.now();
     const baseSession: ServerSession = {
@@ -964,8 +1192,7 @@ app.post("/api/auth/register", async (req, res) => {
     };
     const token = createSignedSessionToken(baseSession);
     const sessionData: ServerSession = { ...baseSession, token };
-    activeSessions.set(token, sessionData);
-    saveStoredSessions(activeSessions);
+    await persistSessionAsync(sessionData);
 
     logSecurityEvent("user_registered_or_synced", {
       uid,
@@ -986,7 +1213,7 @@ app.post("/api/auth/register", async (req, res) => {
   }
 });
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   try {
     const { email, password } = req.body || {};
     if (!email || typeof email !== "string" || !email.includes("@")) {
@@ -997,7 +1224,7 @@ app.post("/api/auth/login", (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const lockRemaining = checkAccountLockout(cleanEmail);
+    const lockRemaining = await checkAccountLockoutAsync(cleanEmail);
     if (lockRemaining > 0) {
       logSecurityEvent("login_locked_out", {
         email: maskEmail(cleanEmail),
@@ -1008,10 +1235,9 @@ app.post("/api/auth/login", (req, res) => {
       });
     }
 
-    const users = getStoredServerUsers();
-    const account = users[cleanEmail];
+    const account = await getUserAccountAsync(undefined, cleanEmail);
     if (!account || !account.passwordHash || !verifyPassword(password, account.passwordHash)) {
-      recordFailedLogin(cleanEmail);
+      await recordFailedLoginAsync(cleanEmail);
       logSecurityEvent("login_failed", {
         email: maskEmail(cleanEmail),
         ip: req.ip,
@@ -1019,15 +1245,14 @@ app.post("/api/auth/login", (req, res) => {
       return res.status(401).json({ error: "Invalid email or password." });
     }
 
-    clearFailedLogin(cleanEmail);
+    await clearFailedLoginAsync(cleanEmail);
 
     const { plan, isExpired } = getEffectivePlan(account.profile);
     if (isExpired && account.profile) {
       account.profile.plan = "free";
       account.profile.planExpiresAt = undefined;
-      users[cleanEmail] = account;
-      users[account.uid] = account;
-      saveStoredServerUsers(users);
+      account.updatedAt = new Date().toISOString();
+      await saveUserAccountAsync(account);
     }
 
     const now = Date.now();
@@ -1050,8 +1275,7 @@ app.post("/api/auth/login", (req, res) => {
     };
     const token = createSignedSessionToken(baseSession);
     const sessionData: ServerSession = { ...baseSession, token };
-    activeSessions.set(token, sessionData);
-    saveStoredSessions(activeSessions);
+    await persistSessionAsync(sessionData);
 
     logSecurityEvent("login_success", {
       uid: account.uid,
@@ -1078,8 +1302,7 @@ app.get("/api/auth/session", async (req, res) => {
       return res.json({ authenticated: false, user: null, profile: null });
     }
 
-    const users = getStoredServerUsers();
-    const stored = users[authInfo.uid] || (authInfo.email ? users[authInfo.email] : undefined);
+    const stored = await getUserAccountAsync(authInfo.uid, authInfo.email);
     const profile = {
       ...(stored?.profile || {
         name: authInfo.displayName,
@@ -1128,16 +1351,14 @@ app.post("/api/auth/verify-email", async (req, res) => {
       return res.status(403).json({ error: "Email address is not verified yet." });
     }
 
-    const users = getStoredServerUsers();
-    const account = users[fb.uid] || (fb.email ? users[fb.email] : undefined);
+    const account = await getUserAccountAsync(fb.uid, fb.email);
     if (account) {
       account.emailVerified = true;
       if (fb.email && OWNER_EMAILS.has(fb.email)) {
         account.profile = { ...(account.profile || {}), role: "owner" };
       }
-      users[account.uid] = account;
-      if (account.email) users[account.email] = account;
-      saveStoredServerUsers(users);
+      account.updatedAt = new Date().toISOString();
+      await saveUserAccountAsync(account);
     }
 
     logSecurityEvent("email_verified", { uid: fb.uid });
@@ -1147,13 +1368,11 @@ app.post("/api/auth/verify-email", async (req, res) => {
   }
 });
 
-app.post("/api/auth/logout", (req, res) => {
+app.post("/api/auth/logout", async (req, res) => {
   try {
     const token = extractSessionToken(req);
     if (token) {
-      revokedSessionTokens.add(token);
-      activeSessions.delete(token);
-      saveStoredSessions(activeSessions);
+      await revokeTokenAsync(token);
     }
     res.setHeader("Set-Cookie", buildCookieHeader(req, "", 0));
     return res.json({ success: true });
@@ -1162,45 +1381,32 @@ app.post("/api/auth/logout", (req, res) => {
   }
 });
 
-app.delete("/api/auth/account", requireAuth, (req, res) => {
+app.delete("/api/auth/account", requireAuth, async (req, res) => {
   try {
     const uid = req.auth!.uid;
     const email = req.auth!.email;
-    deletedUserUids.add(uid);
+    await markUidDeletedAsync(uid);
+    if (req.sessionToken) {
+      await revokeTokenAsync(req.sessionToken);
+    }
 
-    // 1. Delete user from users.json
-    const users = getStoredServerUsers();
-    delete users[uid];
-    if (email) delete users[email];
-    saveStoredServerUsers(users);
+    // 1. Delete user from Redis & users.json
+    await deleteUserAccountAsync(uid, email);
 
     // 2. Evict all sessions belonging to user
-    let modified = false;
+    const tokensToRevoke: string[] = [];
     for (const [tok, sess] of activeSessions.entries()) {
       if (sess.uid === uid) {
-        revokedSessionTokens.add(tok);
-        activeSessions.delete(tok);
-        modified = true;
+        tokensToRevoke.push(tok);
       }
     }
-    if (modified) saveStoredSessions(activeSessions);
+    for (const tok of tokensToRevoke) {
+      await revokeTokenAsync(tok);
+    }
 
     // 3. Redact PII in payment records and remove pending orders
-    const payments = readJsonFile<ServerPaymentRecord[]>(PAYMENTS_FILE, []);
-    const sanitizedPayments = payments.map((p) =>
-      p.userId === uid
-        ? { ...p, userId: "deleted_user", userEmail: "redacted", userName: "Deleted User" }
-        : p
-    );
-    writeJsonFile(PAYMENTS_FILE, sanitizedPayments);
-
-    const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
-    for (const [oId, ord] of Object.entries(orders)) {
-      if (ord.userId === uid) {
-        delete orders[oId];
-      }
-    }
-    writeJsonFile(ORDERS_FILE, orders);
+    await redactUserPaymentsAsync(uid);
+    await deleteUserOrdersAsync(uid);
 
     logSecurityEvent("account_deleted", { uid });
     res.setHeader("Set-Cookie", buildCookieHeader(req, "", 0));
@@ -1259,17 +1465,16 @@ function getGeminiClient() {
 }
 
 let globalGeminiQuotaCooldownUntil = 0;
+let globalSearchGroundingCooldownUntil = 0;
 let globalGroqCooldownUntil = 0;
 
-function checkAndConsumeAiQuota(authInfo: AuthContextInfo): {
+async function checkAndConsumeAiQuotaAsync(authInfo: AuthContextInfo): Promise<{
   allowed: boolean;
   limit: number;
   used: number;
-} {
+}> {
   const today = new Date().toISOString().split("T")[0];
   const key = `${authInfo.uid}:${today}`;
-  const quotas = readJsonFile<Record<string, number>>(AI_QUOTA_FILE, {});
-  const used = quotas[key] || 0;
   const limit =
     authInfo.role === "owner" || authInfo.role === "teacher" || authInfo.plan === "infinity"
       ? 500
@@ -1277,6 +1482,27 @@ function checkAndConsumeAiQuota(authInfo: AuthContextInfo): {
       ? 150
       : 25;
 
+  if (isRedisConfigured()) {
+    const redisKey = `vp:quota:${key}`;
+    const currentRaw = await redisCommand<string | number>(["GET", redisKey]);
+    const current = Number(currentRaw) || 0;
+    if (current >= limit) {
+      return { allowed: false, limit, used: current };
+    }
+    const nextUsed = await redisCommand<number>(["INCR", redisKey]);
+    if (typeof nextUsed === "number") {
+      if (nextUsed === 1) {
+        await redisCommand(["EXPIRE", redisKey, 172800]);
+      }
+      if (nextUsed > limit) {
+        return { allowed: false, limit, used: nextUsed };
+      }
+      return { allowed: true, limit, used: nextUsed };
+    }
+  }
+
+  const quotas = readJsonFile<Record<string, number>>(AI_QUOTA_FILE, {});
+  const used = quotas[key] || 0;
   if (used >= limit) {
     return { allowed: false, limit, used };
   }
@@ -1454,14 +1680,29 @@ function classifyAiError(error: any, provider: "gemini" | "groq"): AiServiceErro
   );
 }
 
-const GEMINI_CALL_TIMEOUT_MS = isServerlessEnv ? 7000 : 12000;
-const GROQ_CALL_TIMEOUT_MS = isServerlessEnv ? 4000 : 7000;
+const SERVERLESS_TOTAL_BUDGET_MS = isServerlessEnv ? 9000 : 22000;
+const GEMINI_CALL_TIMEOUT_MS = isServerlessEnv ? 5500 : 10000;
+const GROQ_CALL_TIMEOUT_MS = isServerlessEnv ? 3500 : 7000;
 
 async function generateContentWithRetry(
   aiClient: GoogleGenAI,
-  params: { model?: string; contents: any; config?: any }
+  params: { model?: string; contents: any; config?: any },
+  deadlineMs?: number
 ) {
-  if (Date.now() < globalGeminiQuotaCooldownUntil) {
+  const hasSearchTools = Boolean(
+    Array.isArray(params.config?.tools) && params.config.tools.length > 0
+  );
+
+  if (hasSearchTools) {
+    if (Date.now() < globalSearchGroundingCooldownUntil) {
+      throw new AiServiceError(
+        "Search grounding quota temporarily cooling down.",
+        429,
+        "QUOTA_EXCEEDED",
+        false
+      );
+    }
+  } else if (Date.now() < globalGeminiQuotaCooldownUntil) {
     throw new AiServiceError(
       "Gemini AI quota temporarily cooling down. Please retry in a moment.",
       429,
@@ -1470,25 +1711,42 @@ async function generateContentWithRetry(
     );
   }
 
-  const requestedModel = params.model;
+  const envModel = (process.env.GEMINI_MODEL || "").trim();
   const candidateModels = [
-    "gemini-4-hydrogen",
-    "gemini-3.1-flash-lite",
+    ...(envModel ? [envModel] : []),
+    ...(params.model ? [params.model] : []),
     "gemini-2.5-flash",
-  ];
-  if (
-    requestedModel &&
-    !requestedModel.startsWith("gemini-2.0") &&
-    !requestedModel.startsWith("gemini-1.5") &&
-    requestedModel !== "gemini-pro"
-  ) {
-    candidateModels.unshift(requestedModel);
-  }
+    "gemini-3.1-flash-lite",
+  ].filter(
+    (m) =>
+      Boolean(m) &&
+      !m.startsWith("gemini-2.0") &&
+      !m.startsWith("gemini-1.5") &&
+      m !== "gemini-pro"
+  );
 
-  const modelsToTry = Array.from(new Set(candidateModels)).slice(0, isServerlessEnv ? 2 : 3);
+  const modelsToTry = hasSearchTools
+    ? Array.from(new Set(candidateModels)).slice(0, 1)
+    : Array.from(new Set(candidateModels)).slice(0, 3);
 
   let lastClassified: AiServiceError | null = null;
+  let allQuotaErrors = true;
   for (const modelName of modelsToTry) {
+    const remainingMs = deadlineMs ? deadlineMs - Date.now() : GEMINI_CALL_TIMEOUT_MS;
+    if (remainingMs < 1200) {
+      allQuotaErrors = false;
+      throw (
+        lastClassified ||
+        new AiServiceError(
+          "AI service timed out while generating a response. Please retry with a shorter prompt.",
+          504,
+          "TIMEOUT",
+          true
+        )
+      );
+    }
+    const callTimeoutMs = Math.min(GEMINI_CALL_TIMEOUT_MS, remainingMs);
+
     const safeConfig: any = {
       ...(params.config || {}),
     };
@@ -1507,18 +1765,19 @@ async function generateContentWithRetry(
       safeConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
     }
 
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
       const generatePromise = aiClient.models.generateContent({
         model: modelName,
         contents: params.contents,
         config: Object.keys(safeConfig).length > 0 ? safeConfig : undefined,
       });
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(
           () => reject(new Error(`Timeout on ${modelName}`)),
-          GEMINI_CALL_TIMEOUT_MS
-        )
-      );
+          callTimeoutMs
+        );
+      });
       const response = await Promise.race([generatePromise, timeoutPromise]);
       if (!response?.text || !response.text.trim()) {
         throw new AiServiceError(
@@ -1534,19 +1793,33 @@ async function generateContentWithRetry(
       lastClassified = classified;
 
       if (classified.code === "QUOTA_EXCEEDED") {
-        globalGeminiQuotaCooldownUntil = Date.now() + 30 * 1000;
-        throw classified;
+        if (hasSearchTools) {
+          // Search grounding has a separate quota bucket; never poison standard /api/chat or /api/generate-planner
+          globalSearchGroundingCooldownUntil = Date.now() + 5 * 60 * 1000;
+          throw classified;
+        }
+        // Otherwise try next candidate Gemini model (different models carry separate quota buckets)
+        continue;
       }
+      allQuotaErrors = false;
+
       // Never burn serverless execution budget retrying invalid keys
       if (classified.code === "INVALID_API_KEY" || classified.code === "MISSING_API_KEY") {
         throw classified;
       }
-      // In serverless mode, do not stack multiple 7s timeouts back-to-back
-      if (isServerlessEnv && classified.code === "TIMEOUT") {
+      // On timeout, only stop early if insufficient budget remains for a fast backup model
+      if (classified.code === "TIMEOUT" && deadlineMs && deadlineMs - Date.now() < 2000) {
         throw classified;
       }
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
     }
   }
+
+  if (allQuotaErrors && lastClassified?.code === "QUOTA_EXCEEDED" && !hasSearchTools) {
+    globalGeminiQuotaCooldownUntil = Date.now() + 15 * 1000;
+  }
+
   throw (
     lastClassified ||
     new AiServiceError(
@@ -1558,7 +1831,7 @@ async function generateContentWithRetry(
   );
 }
 
-async function getGroqResponse(prompt: string): Promise<string> {
+async function getGroqResponse(prompt: string, deadlineMs?: number): Promise<string> {
   if (Date.now() < globalGroqCooldownUntil) {
     throw new AiServiceError(
       "Fallback AI provider cooling down after rate limit.",
@@ -1574,8 +1847,7 @@ async function getGroqResponse(prompt: string): Promise<string> {
 
   const groqCandidateModels = [
     "llama-3.3-70b-versatile",
-    "qwen/qwen3.8-27b",
-    "openai/gpt-oss-20b",
+    "llama-3.1-8b-instant",
   ];
 
   let lastError: AiServiceError | null = null;
@@ -1583,6 +1855,19 @@ async function getGroqResponse(prompt: string): Promise<string> {
   for (let i = 0; i < maxKeysToTry; i++) {
     const apiKey = keys[i];
     for (const modelName of groqCandidateModels) {
+      const remainingMs = deadlineMs ? deadlineMs - Date.now() : GROQ_CALL_TIMEOUT_MS;
+      if (remainingMs < 1000) {
+        throw (
+          lastError ||
+          new AiServiceError(
+            "AI service timed out while generating a response. Please retry with a shorter prompt.",
+            504,
+            "TIMEOUT",
+            true
+          )
+        );
+      }
+      const callTimeoutMs = Math.min(GROQ_CALL_TIMEOUT_MS, remainingMs);
       try {
         const response = await fetch(
           "https://api.groq.com/openai/v1/chat/completions",
@@ -1598,7 +1883,7 @@ async function getGroqResponse(prompt: string): Promise<string> {
               temperature: 0.4,
               max_tokens: 2048,
             }),
-            signal: AbortSignal.timeout(GROQ_CALL_TIMEOUT_MS),
+            signal: AbortSignal.timeout(callTimeoutMs),
           }
         );
 
@@ -1684,7 +1969,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     });
   }
 
-  const quota = checkAndConsumeAiQuota(req.auth!);
+  const quota = await checkAndConsumeAiQuotaAsync(req.auth!);
   if (!quota.allowed) {
     return res.status(429).json({
       error: `Daily AI limit (${quota.limit} requests) reached for your plan. Upgrade or try again tomorrow.`,
@@ -1692,6 +1977,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     });
   }
 
+  const deadlineMs = Date.now() + SERVERLESS_TOTAL_BUDGET_MS;
   let primaryError: AiServiceError | null = null;
 
   if (geminiKey) {
@@ -1703,10 +1989,14 @@ app.post("/api/chat", requireAuth, async (req, res) => {
       }
       parts.push({ text: prompt });
 
-      const response = await generateContentWithRetry(ai, {
-        model: "gemini-4-hydrogen",
-        contents: { parts },
-      });
+      const response = await generateContentWithRetry(
+        ai,
+        {
+          model: "gemini-2.5-flash",
+          contents: { parts },
+        },
+        deadlineMs
+      );
       if (response?.text && response.text.trim()) {
         return res.status(200).json({ text: response.text });
       }
@@ -1728,9 +2018,9 @@ app.post("/api/chat", requireAuth, async (req, res) => {
   }
 
   // Preserve Groq fallback for text prompts when Groq keys are configured
-  if (!parsedImage && groqKeys.length > 0) {
+  if (!parsedImage && groqKeys.length > 0 && deadlineMs - Date.now() >= 1000) {
     try {
-      const text = await getGroqResponse(prompt);
+      const text = await getGroqResponse(prompt, deadlineMs);
       if (text && text.trim()) {
         return res.status(200).json({ text });
       }
@@ -1760,6 +2050,7 @@ app.get("/api/test-keys", requireOwner, async (_req, res) => {
   const geminiKey = getGeminiApiKey();
   const youtubeKey = (process.env.YOUTUBE_API_KEY || "").trim();
   const hasSessionSecret = Boolean((process.env.SESSION_SECRET || "").trim());
+  const rzp = getRazorpayConfig();
 
   if (IS_PROD) {
     return res.json({
@@ -1771,6 +2062,8 @@ app.get("/api/test-keys", requireOwner, async (_req, res) => {
       },
       youtube: { status: youtubeKey ? "configured" : "missing" },
       sessionSecret: { status: hasSessionSecret ? "configured" : "ephemeral" },
+      redis: { status: isRedisConfigured() ? "configured" : "not_configured" },
+      razorpay: { status: rzp.isLive ? "configured" : "sandbox" },
     });
   }
 
@@ -1779,6 +2072,8 @@ app.get("/api/test-keys", requireOwner, async (_req, res) => {
     gemini: { status: geminiKey ? "ok" : "missing" },
     youtube: { status: youtubeKey ? "ok" : "missing" },
     sessionSecret: { status: hasSessionSecret ? "ok" : "ephemeral" },
+    redis: { status: isRedisConfigured() ? "ok" : "not_configured" },
+    razorpay: { status: rzp.isLive ? "ok" : "sandbox" },
   });
 });
 
@@ -1819,18 +2114,22 @@ app.get("/api/cbse-news", requireAuth, async (_req, res) => {
   if (cachedNewsData && now < cachedNewsData.expiresAt) {
     return res.json(cachedNewsData.data);
   }
-  if (now < globalGeminiQuotaCooldownUntil || !getGeminiApiKey()) {
+  if (now < globalSearchGroundingCooldownUntil || !getGeminiApiKey()) {
     return res.json(getFallbackNews());
   }
 
   try {
     const ai = getGeminiClient();
     const prompt = `Get the latest 3 important CBSE Class 10 Board Exam official news from cbse.gov.in. Output ONLY a valid JSON array of objects with keys "title" (string, max 60 chars) and "isNew" (boolean).`;
-    const response = await generateContentWithRetry(ai, {
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: { tools: [{ googleSearch: {} }] },
-    });
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        model: "gemini-2.5-flash",
+        contents: prompt,
+        config: { tools: [{ googleSearch: {} }] },
+      },
+      Date.now() + SERVERLESS_TOTAL_BUDGET_MS
+    );
 
     let text = (response?.text || "")
       .trim()
@@ -1948,7 +2247,7 @@ app.post("/api/check-answer-image", requireAuth, async (req, res) => {
     });
   }
 
-  const quota = checkAndConsumeAiQuota(req.auth!);
+  const quota = await checkAndConsumeAiQuotaAsync(req.auth!);
   if (!quota.allowed) {
     return res.status(429).json({
       error: `Daily AI limit (${quota.limit} requests) reached for your plan.`,
@@ -1966,6 +2265,7 @@ ${draftText ? `<student_input>${draftText}</student_input>` : ""}
 Return ONLY strict JSON:
 {"feedback": "1-2 constructive sentences", "score": 0-100, "isCorrect": boolean}`;
 
+  const deadlineMs = Date.now() + SERVERLESS_TOTAL_BUDGET_MS;
   let evalError: AiServiceError | null = null;
 
   if (geminiKey) {
@@ -1977,22 +2277,26 @@ Return ONLY strict JSON:
       }
       parts.push({ text: evalPrompt });
 
-      const apiResponse = await generateContentWithRetry(aiClient, {
-        model: "gemini-4-hydrogen",
-        contents: { parts },
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              feedback: { type: Type.STRING },
-              score: { type: Type.INTEGER },
-              isCorrect: { type: Type.BOOLEAN },
+      const apiResponse = await generateContentWithRetry(
+        aiClient,
+        {
+          model: "gemini-2.5-flash",
+          contents: { parts },
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                feedback: { type: Type.STRING },
+                score: { type: Type.INTEGER },
+                isCorrect: { type: Type.BOOLEAN },
+              },
+              required: ["feedback", "score", "isCorrect"],
             },
-            required: ["feedback", "score", "isCorrect"],
           },
         },
-      });
+        deadlineMs
+      );
 
       const cleanJson = (apiResponse?.text || "")
         .trim()
@@ -2021,9 +2325,9 @@ Return ONLY strict JSON:
     }
   }
 
-  if (!parsedImage && groqKeys.length > 0) {
+  if (!parsedImage && groqKeys.length > 0 && deadlineMs - Date.now() >= 1000) {
     try {
-      const raw = await getGroqResponse(evalPrompt);
+      const raw = await getGroqResponse(evalPrompt, deadlineMs);
       const cleanJson = raw
         .trim()
         .replace(/^```json\s*/i, "")
@@ -2149,7 +2453,186 @@ function computePlanExpiry(cycle: "monthly" | "quarterly" | "annual"): string {
   return now.toISOString();
 }
 
-function applyUserPlanUpdate(
+// Persistent Storage Helpers for Orders, Payments, Coupons & Webhooks (Redis + JSON fallback)
+interface SignedOrderPayload {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  plan: "pro" | "infinity";
+  billingCycle: "monthly" | "quarterly" | "annual";
+  baseAmount: number;
+  discountAmount: number;
+  amount: number;
+  couponCode?: string;
+  isSandbox: boolean;
+  createdAt: string;
+  exp: number;
+}
+
+function createSignedOrderToken(order: ServerOrderRecord): string {
+  const payload: SignedOrderPayload = {
+    id: order.id,
+    userId: order.userId,
+    userEmail: order.userEmail,
+    userName: order.userName,
+    plan: order.plan,
+    billingCycle: order.billingCycle,
+    baseAmount: order.baseAmount,
+    discountAmount: order.discountAmount,
+    amount: order.amount,
+    couponCode: order.couponCode,
+    isSandbox: order.isSandbox,
+    createdAt: order.createdAt,
+    exp: Date.now() + 60 * 60 * 1000,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(payloadB64)
+    .digest("base64url");
+  return `ord_${payloadB64}.${sigB64}`;
+}
+
+function verifySignedOrderToken(token: unknown): SignedOrderPayload | null {
+  if (!token || typeof token !== "string" || !token.startsWith("ord_")) return null;
+  const body = token.slice(4);
+  const dotIdx = body.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const payloadB64 = body.slice(0, dotIdx);
+  const sigB64 = body.slice(dotIdx + 1);
+  if (!payloadB64 || !sigB64) return null;
+
+  try {
+    const expectedSig = crypto
+      .createHmac("sha256", SESSION_SECRET)
+      .update(payloadB64)
+      .digest();
+    const providedSig = Buffer.from(sigB64, "base64url");
+    if (expectedSig.length !== providedSig.length) return null;
+    if (!crypto.timingSafeEqual(expectedSig, providedSig)) return null;
+
+    const payload = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf8")
+    ) as SignedOrderPayload;
+    if (!payload?.id || !payload?.userId || typeof payload.exp !== "number" || payload.exp <= Date.now()) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function getOrderAsync(orderId: string): Promise<ServerOrderRecord | null> {
+  if (isRedisConfigured()) {
+    const remote = await redisGetJson<ServerOrderRecord>(`vp:order:${orderId}`);
+    if (remote) return remote;
+  }
+  const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
+  return orders[orderId] || null;
+}
+
+async function saveOrderAsync(order: ServerOrderRecord): Promise<void> {
+  const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
+  orders[order.id] = order;
+  writeJsonFile(ORDERS_FILE, orders);
+  if (isRedisConfigured()) {
+    await redisSetJson(`vp:order:${order.id}`, order, 30 * 24 * 60 * 60);
+  }
+}
+
+async function deleteUserOrdersAsync(uid: string): Promise<void> {
+  const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
+  const idsToDel: string[] = [];
+  for (const [oId, ord] of Object.entries(orders)) {
+    if (ord.userId === uid) {
+      idsToDel.push(oId);
+      delete orders[oId];
+    }
+  }
+  writeJsonFile(ORDERS_FILE, orders);
+  if (isRedisConfigured() && idsToDel.length > 0) {
+    await Promise.all(idsToDel.map((id) => redisCommand(["DEL", `vp:order:${id}`])));
+  }
+}
+
+async function getUserCouponsAsync(uid: string): Promise<string[]> {
+  if (isRedisConfigured()) {
+    const remote = await redisGetJson<string[]>(`vp:coupons:${uid}`);
+    if (Array.isArray(remote)) return remote;
+  }
+  const redeemedMap = readJsonFile<Record<string, string[]>>(COUPONS_FILE, {});
+  return redeemedMap[uid] || [];
+}
+
+async function addUserCouponAsync(uid: string, code: string): Promise<void> {
+  const redeemedMap = readJsonFile<Record<string, string[]>>(COUPONS_FILE, {});
+  const list = redeemedMap[uid] || [];
+  if (!list.includes(code)) {
+    list.push(code);
+    redeemedMap[uid] = list;
+    writeJsonFile(COUPONS_FILE, redeemedMap);
+  }
+  if (isRedisConfigured()) {
+    const remoteList = await getUserCouponsAsync(uid);
+    if (!remoteList.includes(code)) {
+      remoteList.push(code);
+    }
+    await redisSetJson(`vp:coupons:${uid}`, remoteList);
+  }
+}
+
+async function getPaymentsLedgerAsync(): Promise<ServerPaymentRecord[]> {
+  if (isRedisConfigured()) {
+    const remote = await redisGetJson<ServerPaymentRecord[]>("vp:payments:ledger");
+    if (Array.isArray(remote)) return remote;
+  }
+  return readJsonFile<ServerPaymentRecord[]>(PAYMENTS_FILE, []);
+}
+
+async function savePaymentsLedgerAsync(ledger: ServerPaymentRecord[]): Promise<void> {
+  writeJsonFile(PAYMENTS_FILE, ledger);
+  if (isRedisConfigured()) {
+    await redisSetJson("vp:payments:ledger", ledger);
+  }
+}
+
+async function redactUserPaymentsAsync(uid: string): Promise<void> {
+  const ledger = await getPaymentsLedgerAsync();
+  const sanitized = ledger.map((p) =>
+    p.userId === uid
+      ? { ...p, userId: "deleted_user", userEmail: "redacted", userName: "Deleted User" }
+      : p
+  );
+  await savePaymentsLedgerAsync(sanitized);
+}
+
+async function hasWebhookEventAsync(eventId: string): Promise<boolean> {
+  if (isRedisConfigured()) {
+    const flag = await redisCommand<string>(["GET", `vp:webhook:${sha256Hex(eventId)}`]);
+    if (flag) return true;
+  }
+  const processed = readJsonFile<Record<string, number>>(WEBHOOKS_FILE, {});
+  return Boolean(processed[eventId]);
+}
+
+async function markWebhookEventAsync(eventId: string): Promise<void> {
+  const processed = readJsonFile<Record<string, number>>(WEBHOOKS_FILE, {});
+  processed[eventId] = Date.now();
+  writeJsonFile(WEBHOOKS_FILE, processed);
+  if (isRedisConfigured()) {
+    await redisCommand([
+      "SET",
+      `vp:webhook:${sha256Hex(eventId)}`,
+      "1",
+      "EX",
+      7 * 24 * 60 * 60,
+    ]);
+  }
+}
+
+async function applyUserPlanUpdateAsync(
   uid: string,
   updates: {
     plan: "free" | "pro" | "infinity";
@@ -2158,8 +2641,7 @@ function applyUserPlanUpdate(
     lastPaymentId?: string;
   }
 ) {
-  const users = getStoredServerUsers();
-  const userAcc = users[uid];
+  const userAcc = await getUserAccountAsync(uid);
   if (userAcc) {
     userAcc.profile = {
       ...(userAcc.profile || {}),
@@ -2168,12 +2650,10 @@ function applyUserPlanUpdate(
       planExpiresAt: updates.planExpiresAt,
       lastPaymentId: updates.lastPaymentId,
     };
-    users[uid] = userAcc;
-    if (userAcc.email) users[userAcc.email] = userAcc;
-    saveStoredServerUsers(users);
+    userAcc.updatedAt = new Date().toISOString();
+    await saveUserAccountAsync(userAcc);
   }
 
-  let updatedSessions = false;
   for (const [tok, sess] of activeSessions.entries()) {
     if (sess.uid === uid) {
       sess.profile = {
@@ -2183,11 +2663,61 @@ function applyUserPlanUpdate(
         planExpiresAt: updates.planExpiresAt,
         lastPaymentId: updates.lastPaymentId,
       };
+      sess.updatedAt = Date.now();
+      await persistSessionAsync(sess);
       activeSessions.set(tok, sess);
-      updatedSessions = true;
     }
   }
-  if (updatedSessions) saveStoredSessions(activeSessions);
+}
+
+async function issueRefreshedSessionAsync(
+  authInfo: AuthContextInfo,
+  updates: {
+    plan: "free" | "pro" | "infinity";
+    billingCycle?: "monthly" | "quarterly" | "annual";
+    planExpiresAt?: string;
+    lastPaymentId?: string;
+  }
+): Promise<ServerSession | null> {
+  try {
+    const stored = await getUserAccountAsync(authInfo.uid, authInfo.email);
+    const now = Date.now();
+    const profile = {
+      ...(stored?.profile || {
+        name: authInfo.displayName,
+        class: "CBSE Class 10",
+        level: "average",
+        time: 60,
+        secondLanguage: "hindi",
+        isOnboarded: true,
+      }),
+      role: authInfo.role,
+      plan: updates.plan,
+      billingCycle: updates.billingCycle,
+      planExpiresAt: updates.planExpiresAt,
+      lastPaymentId: updates.lastPaymentId,
+    };
+    const baseSession: ServerSession = {
+      token: "",
+      uid: authInfo.uid,
+      user: {
+        uid: authInfo.uid,
+        email: authInfo.email,
+        displayName: authInfo.displayName,
+        photoURL: stored?.photoURL || profile.photoURL || "🦊",
+        emailVerified: authInfo.emailVerified,
+      },
+      profile,
+      updatedAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+    };
+    const token = createSignedSessionToken(baseSession);
+    const sessionData: ServerSession = { ...baseSession, token };
+    await persistSessionAsync(sessionData);
+    return sessionData;
+  } catch {
+    return null;
+  }
 }
 
 function getRazorpayConfig() {
@@ -2199,7 +2729,7 @@ function getRazorpayConfig() {
   return { keyId, keySecret, hasPartial, isLive, liveRequested };
 }
 
-app.post("/api/payments/create-order", requireAuth, (req, res) => {
+app.post("/api/payments/create-order", requireAuth, async (req, res) => {
   try {
     const { plan, billingCycle = "monthly", couponCode } = req.body || {};
     if (plan !== "pro" && plan !== "infinity") {
@@ -2231,8 +2761,7 @@ app.post("/api/payments/create-order", requireAuth, (req, res) => {
       if (!couponRule) {
         return res.status(400).json({ error: "Invalid coupon code." });
       }
-      const redeemedMap = readJsonFile<Record<string, string[]>>(COUPONS_FILE, {});
-      const userRedeemed = redeemedMap[uid] || [];
+      const userRedeemed = await getUserCouponsAsync(uid);
       if (userRedeemed.includes(cleanCoupon)) {
         return res.status(400).json({ error: "You have already redeemed this coupon code." });
       }
@@ -2246,7 +2775,34 @@ app.post("/api/payments/create-order", requireAuth, (req, res) => {
     const finalAmount = Math.max(1, baseAmount - discountAmount);
     const amountInPaise = finalAmount * 100;
     const isSandbox = !rzp.isLive;
-    const orderId = `order_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    let orderId = `order_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+
+    if (rzp.isLive) {
+      const authBasic = Buffer.from(`${rzp.keyId}:${rzp.keySecret}`).toString("base64");
+      const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Basic ${authBasic}`,
+        },
+        body: JSON.stringify({
+          amount: amountInPaise,
+          currency: "INR",
+          receipt: `vp_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`,
+          notes: { uid, plan, billingCycle: cycle },
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      const rzpData: any = await rzpRes.json().catch(() => ({}));
+      if (!rzpRes.ok || !rzpData?.id) {
+        return res.status(502).json({
+          error:
+            rzpData?.error?.description ||
+            "Unable to create Razorpay payment order.",
+        });
+      }
+      orderId = String(rzpData.id);
+    }
 
     const orderRecord: ServerOrderRecord = {
       id: orderId,
@@ -2265,15 +2821,8 @@ app.post("/api/payments/create-order", requireAuth, (req, res) => {
       createdAt: new Date().toISOString(),
     };
 
-    const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
-    orders[orderId] = orderRecord;
-    writeJsonFile(ORDERS_FILE, orders);
-
-    const hmacKey = rzp.isLive ? rzp.keySecret : SESSION_SECRET;
-    const orderToken = crypto
-      .createHmac("sha256", hmacKey)
-      .update(`${orderId}:${plan}:${cycle}:${finalAmount}:${uid}`)
-      .digest("hex");
+    await saveOrderAsync(orderRecord);
+    const orderToken = createSignedOrderToken(orderRecord);
 
     logSecurityEvent("payment_order_created", {
       orderId,
@@ -2298,7 +2847,7 @@ app.post("/api/payments/create-order", requireAuth, (req, res) => {
   }
 });
 
-app.post("/api/payments/verify", requireAuth, (req, res) => {
+app.post("/api/payments/verify", requireAuth, async (req, res) => {
   try {
     const { orderId, paymentId, signature, orderToken, method = "upi" } = req.body || {};
     if (
@@ -2311,8 +2860,29 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
     }
 
     const uid = req.auth!.uid;
-    const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
-    const order = orders[orderId];
+    let order = await getOrderAsync(orderId);
+    const signedOrder = verifySignedOrderToken(orderToken);
+
+    // Stateless fallback across serverless lambdas when ephemeral /tmp misses orderId
+    if (!order && signedOrder && signedOrder.id === orderId) {
+      order = {
+        id: signedOrder.id,
+        userId: signedOrder.userId,
+        userEmail: signedOrder.userEmail,
+        userName: signedOrder.userName,
+        plan: signedOrder.plan,
+        billingCycle: signedOrder.billingCycle,
+        baseAmount: signedOrder.baseAmount,
+        discountAmount: signedOrder.discountAmount,
+        amount: signedOrder.amount,
+        currency: "INR",
+        couponCode: signedOrder.couponCode,
+        isSandbox: signedOrder.isSandbox,
+        status: "PENDING",
+        createdAt: signedOrder.createdAt,
+      };
+    }
+
     if (!order) {
       return res.status(404).json({ error: "Order not found." });
     }
@@ -2324,7 +2894,7 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
       return res.status(409).json({ error: "Order has already been redeemed." });
     }
 
-    const ledger = readJsonFile<ServerPaymentRecord[]>(PAYMENTS_FILE, []);
+    const ledger = await getPaymentsLedgerAsync();
     if (ledger.some((p) => p.id === paymentId)) {
       return res.status(409).json({ error: "Payment ID already redeemed." });
     }
@@ -2351,7 +2921,17 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
         }
       }
     } else if (order.isSandbox && !rzp.liveRequested) {
-      if (typeof orderToken === "string" && orderToken.length === 64) {
+      if (
+        signedOrder &&
+        signedOrder.id === order.id &&
+        signedOrder.userId === order.userId &&
+        signedOrder.plan === order.plan &&
+        signedOrder.billingCycle === order.billingCycle &&
+        signedOrder.amount === order.amount &&
+        signedOrder.isSandbox
+      ) {
+        isSignatureValid = true;
+      } else if (typeof orderToken === "string" && orderToken.length === 64) {
         const expectedToken = crypto
           .createHmac("sha256", SESSION_SECRET)
           .update(
@@ -2376,17 +2956,10 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
 
     // Mark order paid & redeem coupon once per user
     order.status = "PAID";
-    orders[orderId] = order;
-    writeJsonFile(ORDERS_FILE, orders);
+    await saveOrderAsync(order);
 
     if (order.couponCode) {
-      const redeemedMap = readJsonFile<Record<string, string[]>>(COUPONS_FILE, {});
-      const list = redeemedMap[uid] || [];
-      if (!list.includes(order.couponCode)) {
-        list.push(order.couponCode);
-        redeemedMap[uid] = list;
-        writeJsonFile(COUPONS_FILE, redeemedMap);
-      }
+      await addUserCouponAsync(uid, order.couponCode);
     }
 
     const safeMethod = (
@@ -2417,15 +2990,20 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
     };
 
     ledger.unshift(transactionRecord);
-    writeJsonFile(PAYMENTS_FILE, ledger);
+    await savePaymentsLedgerAsync(ledger);
 
     const planExpiresAt = computePlanExpiry(order.billingCycle);
-    applyUserPlanUpdate(uid, {
+    const planUpdates = {
       plan: order.plan,
       billingCycle: order.billingCycle,
       planExpiresAt,
       lastPaymentId: transactionRecord.id,
-    });
+    };
+    await applyUserPlanUpdateAsync(uid, planUpdates);
+    const refreshedSession = await issueRefreshedSessionAsync(req.auth!, planUpdates);
+    if (refreshedSession) {
+      res.setHeader("Set-Cookie", buildCookieHeader(req, refreshedSession.token));
+    }
 
     logSecurityEvent("payment_verified", {
       orderId,
@@ -2441,6 +3019,7 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
       invoiceNumber,
       upgradedPlan: order.plan,
       planExpiresAt,
+      sessionToken: refreshedSession?.token,
     });
   } catch (err) {
     console.error("Payment verification error:", err);
@@ -2449,7 +3028,7 @@ app.post("/api/payments/verify", requireAuth, (req, res) => {
 });
 
 // Razorpay Webhook Receiver (raw body HMAC-SHA256)
-app.post("/api/payments/webhook", (req, res) => {
+app.post("/api/payments/webhook", async (req, res) => {
   try {
     const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
     const signature = req.headers["x-razorpay-signature"];
@@ -2482,12 +3061,10 @@ app.post("/api/payments/webhook", (req, res) => {
     const eventId =
       (req.headers["x-razorpay-event-id"] as string) ||
       crypto.createHash("sha256").update(raw).digest("hex");
-    const processed = readJsonFile<Record<string, number>>(WEBHOOKS_FILE, {});
-    if (processed[eventId]) {
+    if (await hasWebhookEventAsync(eventId)) {
       return res.json({ received: true, duplicate: true });
     }
-    processed[eventId] = Date.now();
-    writeJsonFile(WEBHOOKS_FILE, processed);
+    await markWebhookEventAsync(eventId);
 
     const eventName = req.body?.event || "";
     const paymentEntity = req.body?.payload?.payment?.entity;
@@ -2495,13 +3072,11 @@ app.post("/api/payments/webhook", (req, res) => {
     const paymentId = paymentEntity?.id;
 
     if (eventName === "payment.captured" && orderId && paymentId) {
-      const orders = readJsonFile<Record<string, ServerOrderRecord>>(ORDERS_FILE, {});
-      const order = orders[orderId];
+      const order = await getOrderAsync(orderId);
       if (order && order.status !== "PAID") {
         order.status = "PAID";
-        orders[orderId] = order;
-        writeJsonFile(ORDERS_FILE, orders);
-        applyUserPlanUpdate(order.userId, {
+        await saveOrderAsync(order);
+        await applyUserPlanUpdateAsync(order.userId, {
           plan: order.plan,
           billingCycle: order.billingCycle,
           planExpiresAt: computePlanExpiry(order.billingCycle),
@@ -2514,7 +3089,7 @@ app.post("/api/payments/webhook", (req, res) => {
       eventName === "payment.dispute.created" ||
       eventName === "subscription.cancelled"
     ) {
-      const ledger = readJsonFile<ServerPaymentRecord[]>(PAYMENTS_FILE, []);
+      const ledger = await getPaymentsLedgerAsync();
       const tx = ledger.find(
         (p) => (paymentId && p.id === paymentId) || (orderId && p.orderId === orderId)
       );
@@ -2525,8 +3100,8 @@ app.post("/api/payments/webhook", (req, res) => {
             : eventName === "payment.dispute.created"
             ? "DISPUTED"
             : "FAILED";
-        writeJsonFile(PAYMENTS_FILE, ledger);
-        applyUserPlanUpdate(tx.userId, { plan: "free" });
+        await savePaymentsLedgerAsync(ledger);
+        await applyUserPlanUpdateAsync(tx.userId, { plan: "free" });
       }
     }
 
@@ -2538,12 +3113,20 @@ app.post("/api/payments/webhook", (req, res) => {
   }
 });
 
-app.post("/api/payments/cancel", requireAuth, (req, res) => {
+app.post("/api/payments/cancel", requireAuth, async (req, res) => {
   try {
     const uid = req.auth!.uid;
-    applyUserPlanUpdate(uid, { plan: "free" });
+    await applyUserPlanUpdateAsync(uid, { plan: "free" });
+    const refreshedSession = await issueRefreshedSessionAsync(req.auth!, { plan: "free" });
+    if (refreshedSession) {
+      res.setHeader("Set-Cookie", buildCookieHeader(req, refreshedSession.token));
+    }
     logSecurityEvent("subscription_cancelled", { uid });
-    return res.json({ success: true, plan: "free" });
+    return res.json({
+      success: true,
+      plan: "free",
+      sessionToken: refreshedSession?.token,
+    });
   } catch {
     return res.status(500).json({ error: "Failed to cancel subscription." });
   }
@@ -2558,7 +3141,7 @@ app.get("/api/payments/entitlement", requireAuth, (req, res) => {
   });
 });
 
-app.get("/api/payments/history/:userId", requireAuth, (req, res) => {
+app.get("/api/payments/history/:userId", requireAuth, async (req, res) => {
   try {
     const { userId } = req.params;
     if (req.auth!.uid !== userId && req.auth!.role !== "owner") {
@@ -2566,7 +3149,7 @@ app.get("/api/payments/history/:userId", requireAuth, (req, res) => {
     }
     const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "20"), 10) || 20));
-    const ledger = readJsonFile<ServerPaymentRecord[]>(PAYMENTS_FILE, []);
+    const ledger = await getPaymentsLedgerAsync();
     const allUserTx = ledger.filter((tx) => tx.userId === userId);
     const slice = allUserTx.slice((page - 1) * limit, page * limit);
     return res.json({
@@ -2581,11 +3164,11 @@ app.get("/api/payments/history/:userId", requireAuth, (req, res) => {
   }
 });
 
-app.get("/api/payments/all", requireOwner, (req, res) => {
+app.get("/api/payments/all", requireOwner, async (req, res) => {
   try {
     const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "25"), 10) || 25));
-    const ledger = readJsonFile<ServerPaymentRecord[]>(PAYMENTS_FILE, []);
+    const ledger = await getPaymentsLedgerAsync();
 
     const paid = ledger.filter((t) => t.status === "SUCCESS");
     const totalRevenue = paid.reduce((sum, t) => sum + t.amount, 0);
@@ -2663,7 +3246,7 @@ app.post("/api/generate-planner", requireAuth, async (req, res) => {
     });
   }
 
-  const quota = checkAndConsumeAiQuota(req.auth!);
+  const quota = await checkAndConsumeAiQuotaAsync(req.auth!);
   if (!quota.allowed) {
     return res.status(429).json({
       error: `Daily AI limit (${quota.limit} requests) reached for your plan.`,
@@ -2681,16 +3264,21 @@ mistakes: ${mistakes}
 </student_data>
 Return STRICT JSON: {"weeklyPlan":[{"dayIndex":0,"dayName":"Today","tasks":[{"id":"task_0_1","type":"practice","subject":"Mathematics","subjectKey":"maths","chapter":"Quadratic Equations","chapterIndex":3,"topic":"Core Concepts","time":"05:00 PM","duration":"45m","priority":"high","targetScreen":"quiz","actionLabel":"Launch Quiz","performanceContext":"Focus on PYQs"}]}],"agentFeedback":"2 sentence strategy summary"}`;
 
+  const deadlineMs = Date.now() + SERVERLESS_TOTAL_BUDGET_MS;
   let plannerError: AiServiceError | null = null;
 
   if (geminiKey) {
     try {
       const aiClient = getGeminiClient();
-      const apiResponse = await generateContentWithRetry(aiClient, {
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: { responseMimeType: "application/json" },
-      });
+      const apiResponse = await generateContentWithRetry(
+        aiClient,
+        {
+          model: "gemini-3.1-flash-lite",
+          contents: prompt,
+          config: { responseMimeType: "application/json" },
+        },
+        deadlineMs
+      );
       const jsonText = (apiResponse?.text || "")
         .trim()
         .replace(/^\s*```json\s*/i, "")
@@ -2720,10 +3308,11 @@ Return STRICT JSON: {"weeklyPlan":[{"dayIndex":0,"dayName":"Today","tasks":[{"id
     }
   }
 
-  if (groqKeys.length > 0) {
+  if (groqKeys.length > 0 && deadlineMs - Date.now() >= 1000) {
     try {
       const text = await getGroqResponse(
-        `${prompt}\nReturn ONLY valid JSON without markdown.`
+        `${prompt}\nReturn ONLY valid JSON without markdown.`,
+        deadlineMs
       );
       if (text) {
         const clean = text.replace(/```json|```/gi, "").trim();
@@ -2792,7 +3381,12 @@ function isDirectExecution(): boolean {
   try {
     const resolvedEntry = fs.realpathSync(path.resolve(entry));
     const base = path.basename(resolvedEntry);
-    return base === "server.ts" || base === "server.cjs" || base === "server.js";
+    return (
+      base === "server.ts" ||
+      base === "server.mjs" ||
+      base === "server.cjs" ||
+      base === "server.js"
+    );
   } catch {
     return false;
   }
@@ -2800,7 +3394,7 @@ function isDirectExecution(): boolean {
 
 if (isDirectExecution()) {
   async function startViteAndListen() {
-    if (process.env.NODE_ENV !== "production") {
+    if (!IS_PROD) {
       const vitePkg = "vite";
       const { createServer: createViteServer } = await import(vitePkg);
       const vite = await createViteServer({
@@ -2815,7 +3409,7 @@ if (isDirectExecution()) {
         res.sendFile(path.join(distPath, "index.html"));
       });
     }
-    const PORT = 3000;
+    const PORT = Number(process.env.PORT) || 3000;
     app.listen(PORT, "0.0.0.0", () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });

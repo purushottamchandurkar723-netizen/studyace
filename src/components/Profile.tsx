@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { Screen } from '../App';
+import welcomeBanner from '../assets/images/vidypath_welcome_banner_1781441861585.jpg';
 import { 
   User, 
   LogOut, 
@@ -1237,7 +1238,7 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
               {activeLegalModal === 'about' && (
                 <div className="space-y-4 animate-fadeIn">
                   <img 
-                    src="/src/assets/images/vidypath_welcome_banner_1781441861585.jpg" 
+                    src={welcomeBanner} 
                     alt="Padhlo Academic Journey" 
                     className="w-full aspect-[16/9] object-cover rounded-3xl shadow-lg border border-border"
                     referrerPolicy="no-referrer"

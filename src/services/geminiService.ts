@@ -163,8 +163,7 @@ Return ONLY a valid JSON array of strings: ["Topic 1", "Topic 2", ...]`;
 
   try {
     const raw = await getAIResponse(prompt);
-    const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    const topics = JSON.parse(jt);
+    const topics = cleanAndParseJson<string[]>(raw, true);
     localStorage.setItem(cacheKey, JSON.stringify(topics));
     return topics;
   } catch (error) {
@@ -194,8 +193,7 @@ Return STRICT JSON:
 {"diagram_questions":[{"type":"draw|label|explain|application|mistake","question":"...","answer":"..."}]}`;
 
   const raw = await getAIResponse(prompt);
-  const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-  const data = JSON.parse(jt);
+  const data = cleanAndParseJson<{ diagram_questions?: any[] }>(raw, false);
   return data.diagram_questions || [];
 }
 
@@ -329,8 +327,7 @@ Return STRICT JSON:
 }`;
 
   const raw = await getAIResponse(prompt);
-  const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-  return JSON.parse(jt);
+  return cleanAndParseJson<any>(raw, false);
 }
 
 export async function fetchSmartStudyPlan(subjectLabel: string, chapterName: string, level: string, timeMinutes: number): Promise<any> {
@@ -361,8 +358,7 @@ Return STRICT JSON:
 }`;
 
   const raw = await getAIResponse(prompt);
-  const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-  return JSON.parse(jt);
+  return cleanAndParseJson<any>(raw, false);
 }
 
 export async function fetchBoardQuestions(type: string, subjectLabel: string, weakChapters: string[], count: number, marks: number): Promise<any[]> {
@@ -432,8 +428,7 @@ Return STRICT JSON:
 
   try {
     const raw = await getAIResponse(prompt);
-    const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    const data = JSON.parse(jt);
+    const data = cleanAndParseJson<{ diagrams?: any[] }>(raw, false);
     return data.diagrams || [];
   } catch (error) {
     console.error('Failed to fetch interactive diagrams:', error);
@@ -488,8 +483,7 @@ export async function evaluateQBankAnswer(
 
   try {
     const raw = await getAIResponse(prompt);
-    const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    return JSON.parse(jt);
+    return cleanAndParseJson<{ feedback: string; score: number; isCorrect: boolean }>(raw, false);
   } catch (error) {
     console.error('Failed to evaluate answer:', error);
     const uLower = userAnswer.toLowerCase();
@@ -571,8 +565,7 @@ export async function fetchQBankSimilarQuestion(
 
   try {
     const raw = await getAIResponse(prompt);
-    const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-    return JSON.parse(jt);
+    return cleanAndParseJson<any>(raw, false);
   } catch (error) {
     console.error('Failed to fetch similar question:', error);
     return null;

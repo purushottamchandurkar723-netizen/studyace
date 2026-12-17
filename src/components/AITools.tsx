@@ -31,7 +31,11 @@ export default function AITools({ navigateTo, showToast }: AIToolsProps) {
   const { settings } = useSettings();
   const [activeTab, setActiveTab] = useState<AITab>('doubt');
   
-  if (settings.premiumEnabled && profile?.plan !== 'premium' && profile?.role !== 'owner') {
+  const hasPaidPlan =
+    profile?.plan === 'pro' ||
+    profile?.plan === 'infinity' ||
+    profile?.plan === 'premium';
+  if (settings.premiumEnabled && !hasPaidPlan && profile?.role !== 'owner') {
     return (
       <div className="max-w-[780px] mx-auto px-4 py-8 pb-32 flex flex-col items-center justify-center text-center animate-fadeIn min-h-[70vh]">
         <div className="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center mb-6">
@@ -144,7 +148,10 @@ Evaluate strictly:
 Return ONLY JSON: {"score":7,"feedback":"...","suggestion":"..."}`;
       const raw = await getAIResponse(prompt, uploadedImage || undefined);
       const jt = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-      const res = JSON.parse(jt);
+      const s = jt.indexOf('{');
+      const e = jt.lastIndexOf('}');
+      if (s === -1 || e === -1 || e < s) throw new Error('Invalid JSON response from AI');
+      const res = JSON.parse(jt.slice(s, e + 1));
       setAcResult(res);
     } catch (e: any) {
       showToast(`Evaluation failed: ${e?.message || 'Please try again.'}`);

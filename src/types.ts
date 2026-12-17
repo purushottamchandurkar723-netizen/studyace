@@ -145,6 +145,7 @@ export interface PaymentOrder {
   userName?: string;
   status: 'created' | 'paid' | 'failed';
   keyId?: string;
+  orderToken?: string;
   isSandbox?: boolean;
   createdAt: string;
 }

@@ -74,9 +74,36 @@ export async function secureFetch(
     }
   }
 
-  return fetch(url, {
+  try {
+    const storedSess = localStorage.getItem('vidypath_session_token');
+    if (storedSess && storedSess.startsWith('sess_') && !headers.has('x-session-token')) {
+      headers.set('x-session-token', storedSess);
+    }
+  } catch {
+    // Ignore storage access failures
+  }
+
+  const res = await fetch(url, {
     ...options,
     credentials: options.credentials || 'include',
     headers,
   });
+
+  if (res.status === 401 && auth?.currentUser) {
+    try {
+      const freshToken = await auth.currentUser.getIdToken(true);
+      if (freshToken) {
+        headers.set('Authorization', `Bearer ${freshToken}`);
+        return fetch(url, {
+          ...options,
+          credentials: options.credentials || 'include',
+          headers,
+        });
+      }
+    } catch {
+      // Return original 401 response if forced refresh fails
+    }
+  }
+
+  return res;
 }

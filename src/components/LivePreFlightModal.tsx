@@ -128,7 +128,7 @@ export default function LivePreFlightModal({ cls, onClose, onProceedToLive }: Li
       try {
         setNetworkStatus('checking');
         const startTime = performance.now();
-        await fetch('/@vite/client', { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+        await fetch('/api/health', { method: 'GET', cache: 'no-store' }).catch(() => null);
         const duration = Math.max(18, Math.round(performance.now() - startTime));
         setNetworkPing(duration);
         setNetworkStatus('passed');

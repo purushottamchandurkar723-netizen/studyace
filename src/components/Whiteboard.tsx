@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, writeBatch, getDocs, doc, onSnapshot as docSnapshot } from '../lib/firebase';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, writeBatch, getDocs, doc, updateDoc } from '../lib/firebase';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { Eraser, Pen, Trash2, X, Square, Circle, Minus, Triangle, Highlighter, MousePointer2, Grid, LayoutTemplate, Timer, Dices, Users, Image as ImageIcon, Settings2, Download, MousePointerClick, GripHorizontal } from 'lucide-react';
@@ -56,7 +56,7 @@ export default function Whiteboard({ classId, isTeacher, onClose, transparent }:
       setStrokes(loadedStrokes);
     });
 
-    const unsubClass = docSnapshot(doc(db, 'liveClasses', classId), (docSnap) => {
+    const unsubClass = onSnapshot(doc(db, 'liveClasses', classId), (docSnap) => {
       if (docSnap.exists()) {
          const data = docSnap.data();
          if (data.whiteboardBgType) {
@@ -267,14 +267,13 @@ export default function Whiteboard({ classId, isTeacher, onClose, transparent }:
   const clearBoard = async () => {
     if (!isTeacher) return;
     try {
-      const { collection, getDocs, writeBatch, doc } = await import('firebase/firestore');
       const strokesRef = collection(db, 'liveClasses', classId, 'whiteboardStrokes');
       const snapshot = await getDocs(strokesRef);
       
       // Batch delete all strokes
       const batch = writeBatch(db);
-      snapshot.docs.forEach((doc) => {
-        batch.delete(doc.ref);
+      snapshot.docs.forEach((d) => {
+        batch.delete(d.ref);
       });
       await batch.commit();
 
@@ -291,7 +290,6 @@ export default function Whiteboard({ classId, isTeacher, onClose, transparent }:
      setShowToolsMenu(false);
      if (!isTeacher) return;
      try {
-      const { updateDoc, doc } = await import('firebase/firestore');
       await updateDoc(doc(db, 'liveClasses', classId), {
         whiteboardBgType: bg
       });

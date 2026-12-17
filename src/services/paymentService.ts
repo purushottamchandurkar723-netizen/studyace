@@ -75,6 +75,7 @@ export async function verifyAndFinalizePayment(
     success: boolean;
     transaction: PaymentTransaction;
     planExpiresAt?: string;
+    sessionToken?: string;
     error?: string;
   }>('/api/payments/verify', {
     method: 'POST',
@@ -90,6 +91,14 @@ export async function verifyAndFinalizePayment(
 
   if (!data.success) {
     throw new Error(data.error || 'Cryptographic payment verification failed');
+  }
+
+  if (data.sessionToken && data.sessionToken.startsWith('sess_')) {
+    try {
+      localStorage.setItem('vidypath_session_token', data.sessionToken);
+    } catch {
+      // Ignore storage failure
+    }
   }
 
   const transaction: PaymentTransaction = {
@@ -120,11 +129,22 @@ export async function verifyAndFinalizePayment(
  * Cancels the active subscription on the server.
  */
 export async function cancelSubscription(): Promise<void> {
-  await safeFetchJson<{ success: boolean; plan: string }>('/api/payments/cancel', {
+  const data = await safeFetchJson<{
+    success: boolean;
+    plan: string;
+    sessionToken?: string;
+  }>('/api/payments/cancel', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
   });
+  if (data.sessionToken && data.sessionToken.startsWith('sess_')) {
+    try {
+      localStorage.setItem('vidypath_session_token', data.sessionToken);
+    } catch {
+      // Ignore storage failure
+    }
+  }
 }
 
 /**
