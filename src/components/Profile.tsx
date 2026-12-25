@@ -530,6 +530,43 @@ export default function Profile({ navigateTo, showToast }: ProfileProps) {
         </div>
       )}
 
+      {/* Personal Gemini API Key Card */}
+      <div className="bg-surface p-6 rounded-[32px] border border-border shadow-sm space-y-4 text-left">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-orange-lt text-orange rounded-2xl flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-ink">Personal Gemini API Key</h3>
+            <p className="text-[10px] text-ink3">Use your own free Google AI Studio key for unlimited AI features.</p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <input
+            type="password"
+            placeholder="AIzaSy..."
+            defaultValue={(() => {
+              try { return localStorage.getItem('vidypath_user_gemini_key') || ''; } catch { return ''; }
+            })()}
+            onChange={(e) => {
+              try {
+                const val = e.target.value.trim();
+                if (val) {
+                  localStorage.setItem('vidypath_user_gemini_key', val);
+                } else {
+                  localStorage.removeItem('vidypath_user_gemini_key');
+                }
+              } catch {}
+            }}
+            className="w-full px-4 py-3 bg-surface2 border border-border rounded-xl text-sm text-ink focus:outline-none focus:border-orange font-mono"
+          />
+          <p className="text-[9px] text-ink3">
+            Get your free API key instantly from <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" className="text-orange underline font-bold">Google AI Studio</a>. Stored securely on your device only.
+          </p>
+        </div>
+      </div>
+
       {/* Cloud Sync Status */}
       <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-100 p-6 rounded-[32px] space-y-4">
         <div className="flex items-center justify-between">

@@ -1076,20 +1076,24 @@ app.post("/api/auth/register", async (req, res) => {
         ? await verifyFirebaseIdToken(bearer)
         : null;
 
-    if (!fbIdentity) {
-      if (bearer && !bearer.startsWith("sess_") && !email && !password) {
-        return res.status(401).json({ error: "Invalid or expired Firebase authentication token." });
+    const cleanEmail = (fbIdentity?.email || String(email || "")).trim().toLowerCase();
+    const existing = await getUserAccountAsync(fbIdentity?.uid, cleanEmail);
+
+    // If it's a completely new user registration, check if signups are enabled
+    if (!existing) {
+      let signupEnabled = true;
+      try {
+        const settingsDoc = await redisGetJson<any>("vp:settings:global");
+        if (settingsDoc && settingsDoc.signupEnabled === false) {
+          signupEnabled = false;
+        }
+      } catch {
+        // Fallback or local check
       }
-      if (!email || typeof email !== "string" || !email.includes("@") || email.length > 200) {
-        return res.status(400).json({ error: "A valid email address is required." });
-      }
-      if (!password || typeof password !== "string" || password.length < 6 || password.length > 128) {
-        return res.status(400).json({ error: "Password must be 6 to 128 characters." });
+      if (!signupEnabled && !OWNER_EMAILS.has(cleanEmail)) {
+        return res.status(403).json({ error: "New user signups are currently disabled by the platform administrator." });
       }
     }
-
-    const cleanEmail = (fbIdentity?.email || String(email)).trim().toLowerCase();
-    const existing = await getUserAccountAsync(fbIdentity?.uid, cleanEmail);
 
     // If registering a new local account on an existing email with wrong password -> reject
     if (!fbIdentity && existing && existing.passwordHash) {
@@ -1451,10 +1455,19 @@ function getGroqApiKeys(): string[] {
   return orderedKeys;
 }
 
-function getGeminiClient() {
-  const apiKey = getGeminiApiKey();
+function getGeminiClient(req?: any): GoogleGenAI {
+  let apiKey: string | undefined = undefined;
+  if (req && typeof req.headers === "object") {
+    const customKey = req.headers["x-user-gemini-key"];
+    if (typeof customKey === "string" && customKey.trim().startsWith("AIza")) {
+      apiKey = customKey.trim();
+    }
+  }
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is required");
+    apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+  }
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY environment variable is required or please enter your personal Gemini API key in your Profile settings.");
   }
   return new GoogleGenAI({
     apiKey,
@@ -1982,7 +1995,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
 
   if (geminiKey) {
     try {
-      const ai = getGeminiClient();
+      const ai = getGeminiClient(req);
       const parts: any[] = [];
       if (parsedImage) {
         parts.push({ inlineData: parsedImage });
@@ -2119,7 +2132,7 @@ app.get("/api/cbse-news", requireAuth, async (_req, res) => {
   }
 
   try {
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(_req);
     const prompt = `Get the latest 3 important CBSE Class 10 Board Exam official news from cbse.gov.in. Output ONLY a valid JSON array of objects with keys "title" (string, max 60 chars) and "isNew" (boolean).`;
     const response = await generateContentWithRetry(
       ai,
@@ -3269,7 +3282,7 @@ Return STRICT JSON: {"weeklyPlan":[{"dayIndex":0,"dayName":"Today","tasks":[{"id
 
   if (geminiKey) {
     try {
-      const aiClient = getGeminiClient();
+      const aiClient = getGeminiClient(req);
       const apiResponse = await generateContentWithRetry(
         aiClient,
         {

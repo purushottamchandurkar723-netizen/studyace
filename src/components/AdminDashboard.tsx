@@ -2491,6 +2491,12 @@ export default function AdminDashboard({ navigateTo, showToast }: AdminDashboard
                 <h3 className="font-bold text-sm tracking-wider uppercase text-ink2 border-b border-border pb-1">Features</h3>
                 <label className="flex items-center gap-3 cursor-pointer">
                   <input type="checkbox" className="w-4 h-4 cursor-pointer accent-orange" 
+                         checked={settings.signupEnabled !== false} 
+                         onChange={(e) => updateSettings({ signupEnabled: e.target.checked })} />
+                  <span className="text-sm font-semibold text-ink">Enable New User Signups</span>
+                </label>
+                <label className="flex items-center gap-3 cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 cursor-pointer accent-orange" 
                          checked={settings.premiumEnabled} 
                          onChange={(e) => updateSettings({ premiumEnabled: e.target.checked })} />
                   <span className="text-sm font-semibold text-ink">Enable Premium Locks</span>

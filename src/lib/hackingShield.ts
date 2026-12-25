@@ -79,6 +79,10 @@ export async function secureFetch(
     if (storedSess && storedSess.startsWith('sess_') && !headers.has('x-session-token')) {
       headers.set('x-session-token', storedSess);
     }
+    const customKey = localStorage.getItem('vidypath_user_gemini_key');
+    if (customKey && customKey.trim().startsWith('AIza') && !headers.has('x-user-gemini-key')) {
+      headers.set('x-user-gemini-key', customKey.trim());
+    }
   } catch {
     // Ignore storage access failures
   }

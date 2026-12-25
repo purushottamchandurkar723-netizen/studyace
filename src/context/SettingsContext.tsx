@@ -23,6 +23,7 @@ export interface AppSettings {
   subscriptionMonthlyPrice: number;
   subscriptionQuarterlyPrice: number;
   subscriptionAnnualPrice: number;
+  signupEnabled: boolean;
 }
 
 const defaultSettings: AppSettings = {
@@ -46,7 +47,8 @@ const defaultSettings: AppSettings = {
   questionBankEnabled: true,
   subscriptionMonthlyPrice: 299,
   subscriptionQuarterlyPrice: 719,
-  subscriptionAnnualPrice: 2149
+  subscriptionAnnualPrice: 2149,
+  signupEnabled: true
 };
 
 interface SettingsContextType {
