@@ -753,7 +753,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
         }
 
-        // Verify local/cookie server session once when Firebase user is absent
         try {
           const res = await secureFetch('/api/auth/session');
           if (!mounted || completingAuthRef.current) return;
@@ -785,22 +784,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 updatedAt: Date.now(),
                 emailVerified: Boolean(data.user.emailVerified),
               });
-            } else if (data && data.authenticated === false && !auth.currentUser) {
-              // Server explicitly rejected/expired local session; clear dead token so API calls don't 401 silently
-              if (cached?.providerId === 'local') {
-                saveStoredSession(null);
-                try {
-                  localStorage.removeItem('vidypath_session_token');
-                } catch {}
-                setUser(null);
-                setProfile(null);
-              }
+            } else {
+              // Auto-provision guest scholar session so users don't need to authenticate
+              const guestId = `guest_scholar_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+              const guestUser = {
+                uid: guestId,
+                email: 'guest@padhlo.app',
+                displayName: 'Guest Scholar',
+                photoURL: '🦊',
+                emailVerified: true,
+              };
+              const guestProfile: StudentProfile = {
+                name: 'Guest Scholar',
+                class: selectedClass || 'CBSE Class 10',
+                school: 'Padhlo Guest Space',
+                photoURL: '🦊',
+                level: 'average',
+                time: 60,
+                secondLanguage: 'hindi',
+                streak: { count: 1, lastActiveDate: new Date().toISOString() },
+                role: 'student',
+                plan: 'free',
+                isOnboarded: true,
+              };
+              setUser(createCompatibleUser(guestUser));
+              setProfile(guestProfile);
+              saveStoredSession({
+                uid: guestId,
+                email: guestUser.email,
+                displayName: guestUser.displayName,
+                photoURL: guestUser.photoURL,
+                providerId: 'local',
+                profile: guestProfile,
+                updatedAt: Date.now(),
+                emailVerified: true,
+              });
             }
           }
         } catch {
           if (!cached && mounted) {
-            setUser(null);
-            setProfile(null);
+            // Auto-provision guest scholar session on network error or offline
+            const guestId = `guest_scholar_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+            const guestUser = {
+              uid: guestId,
+              email: 'guest@padhlo.app',
+              displayName: 'Guest Scholar',
+              photoURL: '🦊',
+              emailVerified: true,
+            };
+            const guestProfile: StudentProfile = {
+              name: 'Guest Scholar',
+              class: selectedClass || 'CBSE Class 10',
+              school: 'Padhlo Guest Space',
+              photoURL: '🦊',
+              level: 'average',
+              time: 60,
+              secondLanguage: 'hindi',
+              streak: { count: 1, lastActiveDate: new Date().toISOString() },
+              role: 'student',
+              plan: 'free',
+              isOnboarded: true,
+            };
+            setUser(createCompatibleUser(guestUser));
+            setProfile(guestProfile);
+            saveStoredSession({
+              uid: guestId,
+              email: guestUser.email,
+              displayName: guestUser.displayName,
+              photoURL: guestUser.photoURL,
+              providerId: 'local',
+              profile: guestProfile,
+              updatedAt: Date.now(),
+              emailVerified: true,
+            });
           }
         } finally {
           if (mounted) setLoading(false);

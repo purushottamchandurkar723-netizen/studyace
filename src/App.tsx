@@ -183,10 +183,12 @@ function AppInner() {
     return <TesterDashboard />;
   }
 
-  // Mandatory Account Creation / Login Gate for first-time / unauthenticated users
+  // Bypassed mandatory login gate so users can use the app immediately without signing in
+  /*
   if (!user) {
     return <AuthModal onClose={() => {}} isMandatory={true} />;
   }
+  */
 
   // Mandatory Class Selection Onboarding Gate for new accounts
   if (user && (!profile || !profile.isOnboarded || !profile.class)) {

@@ -172,40 +172,9 @@ export default function AuthModal({ onClose, isMandatory }: AuthModalProps) {
           </div>
         </div>
 
-        {/* Tab Switcher: Sign Up vs Sign In */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface2 rounded-2xl border border-border">
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => {
-              setError(null);
-              setIsSignUp(false);
-            }}
-            className={cn(
-              "py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer",
-              !isSignUp 
-                ? "bg-surface text-ink shadow-sm font-black border border-border/50" 
-                : "text-ink3 hover:text-ink"
-            )}
-          >
-            🔑 Sign In
-          </button>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => {
-              setError(null);
-              setIsSignUp(true);
-            }}
-            className={cn(
-              "py-2 px-3 text-xs font-bold rounded-xl transition-all cursor-pointer",
-              isSignUp 
-                ? "bg-orange text-white shadow-sm font-black" 
-                : "text-ink3 hover:text-ink"
-            )}
-          >
-            📝 Create Account
-          </button>
+        {/* Mode Indicator: Sign In Only */}
+        <div className="p-2.5 bg-orange-lt rounded-2xl border border-orange-mid/30 text-center">
+          <span className="text-xs font-black uppercase tracking-wider text-orange">🔑 Sign In to Padhlo</span>
         </div>
 
         {/* Error pill */}
