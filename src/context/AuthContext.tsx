@@ -753,6 +753,78 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setLoading(false);
         }
 
+        const provisionGuestSession = async () => {
+          if (!mounted || completingAuthRef.current || isLoggingOut.current) return;
+          try {
+            const guestRes = await secureFetch('/api/auth/guest', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ classVal: selectedClass || 'CBSE Class 10' }),
+            });
+            if (!mounted || completingAuthRef.current || isLoggingOut.current) return;
+            if (guestRes.ok) {
+              const guestData = await guestRes.json();
+              if (guestData?.user && guestData?.profile) {
+                if (guestData.token) {
+                  try {
+                    localStorage.setItem('vidypath_session_token', guestData.token);
+                  } catch {}
+                }
+                setUser(createCompatibleUser(guestData.user));
+                setProfile(guestData.profile);
+                saveStoredSession({
+                  uid: guestData.user.uid,
+                  email: guestData.user.email,
+                  displayName: guestData.user.displayName,
+                  photoURL: guestData.user.photoURL,
+                  providerId: 'local',
+                  profile: guestData.profile,
+                  updatedAt: Date.now(),
+                  emailVerified: true,
+                });
+                return;
+              }
+            }
+          } catch {
+            // Fall back to local-only guest profile when offline
+          }
+
+          if (!mounted || completingAuthRef.current || isLoggingOut.current || cached) return;
+          const guestId = `guest_scholar_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+          const guestUser = {
+            uid: guestId,
+            email: 'guest@padhlo.app',
+            displayName: 'Guest Scholar',
+            photoURL: '🦊',
+            emailVerified: true,
+          };
+          const guestProfile: StudentProfile = {
+            name: 'Guest Scholar',
+            class: selectedClass || 'CBSE Class 10',
+            school: 'Padhlo Guest Space',
+            photoURL: '🦊',
+            level: 'average',
+            time: 60,
+            secondLanguage: 'hindi',
+            streak: { count: 1, lastActiveDate: new Date().toISOString() },
+            role: 'student',
+            plan: 'free',
+            isOnboarded: true,
+          };
+          setUser(createCompatibleUser(guestUser));
+          setProfile(guestProfile);
+          saveStoredSession({
+            uid: guestId,
+            email: guestUser.email,
+            displayName: guestUser.displayName,
+            photoURL: guestUser.photoURL,
+            providerId: 'local',
+            profile: guestProfile,
+            updatedAt: Date.now(),
+            emailVerified: true,
+          });
+        };
+
         try {
           const res = await secureFetch('/api/auth/session');
           if (!mounted || completingAuthRef.current) return;
@@ -785,79 +857,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 emailVerified: Boolean(data.user.emailVerified),
               });
             } else {
-              // Auto-provision guest scholar session so users don't need to authenticate
-              const guestId = `guest_scholar_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
-              const guestUser = {
-                uid: guestId,
-                email: 'guest@padhlo.app',
-                displayName: 'Guest Scholar',
-                photoURL: '🦊',
-                emailVerified: true,
-              };
-              const guestProfile: StudentProfile = {
-                name: 'Guest Scholar',
-                class: selectedClass || 'CBSE Class 10',
-                school: 'Padhlo Guest Space',
-                photoURL: '🦊',
-                level: 'average',
-                time: 60,
-                secondLanguage: 'hindi',
-                streak: { count: 1, lastActiveDate: new Date().toISOString() },
-                role: 'student',
-                plan: 'free',
-                isOnboarded: true,
-              };
-              setUser(createCompatibleUser(guestUser));
-              setProfile(guestProfile);
-              saveStoredSession({
-                uid: guestId,
-                email: guestUser.email,
-                displayName: guestUser.displayName,
-                photoURL: guestUser.photoURL,
-                providerId: 'local',
-                profile: guestProfile,
-                updatedAt: Date.now(),
-                emailVerified: true,
-              });
+              await provisionGuestSession();
             }
+          } else {
+            await provisionGuestSession();
           }
         } catch {
-          if (!cached && mounted) {
-            // Auto-provision guest scholar session on network error or offline
-            const guestId = `guest_scholar_${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
-            const guestUser = {
-              uid: guestId,
-              email: 'guest@padhlo.app',
-              displayName: 'Guest Scholar',
-              photoURL: '🦊',
-              emailVerified: true,
-            };
-            const guestProfile: StudentProfile = {
-              name: 'Guest Scholar',
-              class: selectedClass || 'CBSE Class 10',
-              school: 'Padhlo Guest Space',
-              photoURL: '🦊',
-              level: 'average',
-              time: 60,
-              secondLanguage: 'hindi',
-              streak: { count: 1, lastActiveDate: new Date().toISOString() },
-              role: 'student',
-              plan: 'free',
-              isOnboarded: true,
-            };
-            setUser(createCompatibleUser(guestUser));
-            setProfile(guestProfile);
-            saveStoredSession({
-              uid: guestId,
-              email: guestUser.email,
-              displayName: guestUser.displayName,
-              photoURL: guestUser.photoURL,
-              providerId: 'local',
-              profile: guestProfile,
-              updatedAt: Date.now(),
-              emailVerified: true,
-            });
-          }
+          await provisionGuestSession();
         } finally {
           if (mounted) setLoading(false);
         }

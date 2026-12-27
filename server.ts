@@ -1299,6 +1299,88 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
+app.post("/api/auth/guest", async (req, res) => {
+  try {
+    const existingAuth = await resolveAuth(req);
+    if (existingAuth) {
+      const stored = await getUserAccountAsync(existingAuth.uid, existingAuth.email);
+      return res.json({
+        success: true,
+        token: req.sessionToken || undefined,
+        user: {
+          uid: existingAuth.uid,
+          email: existingAuth.email,
+          displayName: existingAuth.displayName,
+          photoURL: stored?.photoURL || stored?.profile?.photoURL || "🦊",
+          emailVerified: existingAuth.emailVerified,
+        },
+        profile: stored?.profile || {
+          name: existingAuth.displayName,
+          class: "CBSE Class 10",
+          school: "Padhlo Guest Space",
+          photoURL: "🦊",
+          level: "average",
+          time: 60,
+          secondLanguage: "hindi",
+          role: existingAuth.role,
+          plan: existingAuth.plan,
+          isOnboarded: true,
+        },
+      });
+    }
+
+    const rawClass = req.body?.classVal;
+    const safeClass =
+      typeof rawClass === "string" && rawClass.trim()
+        ? rawClass.trim().slice(0, 60)
+        : "CBSE Class 10";
+    const uid = `guest_${crypto.randomBytes(8).toString("hex")}`;
+    const profile = {
+      name: "Guest Scholar",
+      class: safeClass,
+      school: "Padhlo Guest Space",
+      photoURL: "🦊",
+      level: "average",
+      time: 60,
+      secondLanguage: "hindi",
+      streak: { count: 1, lastActiveDate: new Date().toISOString() },
+      role: "student",
+      plan: "free",
+      isOnboarded: true,
+    };
+
+    const now = Date.now();
+    const baseSession: ServerSession = {
+      token: "",
+      uid,
+      user: {
+        uid,
+        email: "guest@padhlo.app",
+        displayName: "Guest Scholar",
+        photoURL: "🦊",
+        emailVerified: true,
+      },
+      profile,
+      updatedAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+    };
+    const token = createSignedSessionToken(baseSession);
+    const sessionData: ServerSession = { ...baseSession, token };
+    await persistSessionAsync(sessionData);
+
+    res.setHeader("Set-Cookie", buildCookieHeader(req, token));
+    return res.json({
+      success: true,
+      token,
+      user: sessionData.user,
+      profile,
+    });
+  } catch (err) {
+    console.error("Guest session error:", err);
+    return res.status(500).json({ error: "Failed to create guest session." });
+  }
+});
+
 app.get("/api/auth/session", async (req, res) => {
   try {
     const authInfo = await resolveAuth(req);
@@ -1425,8 +1507,24 @@ app.delete("/api/auth/account", requireAuth, async (req, res) => {
 // AI HELPERS & QUOTAS
 // =========================================================================
 
-function getGeminiApiKey(): string | undefined {
-  return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+function getServerGeminiApiKey(): string | undefined {
+  const raw =
+    process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+  return raw && raw.trim() ? raw.trim() : undefined;
+}
+
+function getCustomGeminiKey(req?: any): string | undefined {
+  if (req && typeof req.headers === "object") {
+    const customKey = req.headers["x-user-gemini-key"];
+    if (typeof customKey === "string" && customKey.trim().startsWith("AIza")) {
+      return customKey.trim();
+    }
+  }
+  return undefined;
+}
+
+function getGeminiApiKey(req?: any): string | undefined {
+  return getCustomGeminiKey(req) || getServerGeminiApiKey();
 }
 
 function getGroqApiKeys(): string[] {
@@ -1455,26 +1553,61 @@ function getGroqApiKeys(): string[] {
   return orderedKeys;
 }
 
-function getGeminiClient(req?: any): GoogleGenAI {
-  let apiKey: string | undefined = undefined;
-  if (req && typeof req.headers === "object") {
-    const customKey = req.headers["x-user-gemini-key"];
-    if (typeof customKey === "string" && customKey.trim().startsWith("AIza")) {
-      apiKey = customKey.trim();
-    }
-  }
-  if (!apiKey) {
-    apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
-  }
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is required or please enter your personal Gemini API key in your Profile settings.");
-  }
+function createGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: { "User-Agent": "aistudio-build" },
     },
   });
+}
+
+function getGeminiClient(req?: any): GoogleGenAI {
+  const apiKey = getGeminiApiKey(req);
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY environment variable is required or please enter your personal Gemini API key in your Profile settings.");
+  }
+  return createGeminiClient(apiKey);
+}
+
+/**
+ * Runs a Gemini operation with the user's custom key first (if provided),
+ * falling back to the server GEMINI_API_KEY when the custom key is invalid or over quota.
+ */
+async function runWithGeminiFallback<T>(
+  req: any,
+  runner: (aiClient: GoogleGenAI) => Promise<T>
+): Promise<T> {
+  const customKey = getCustomGeminiKey(req);
+  const serverKey = getServerGeminiApiKey();
+  const candidateKeys = Array.from(
+    new Set([customKey, serverKey].filter((k): k is string => Boolean(k)))
+  );
+  if (candidateKeys.length === 0) {
+    throw new Error("GEMINI_API_KEY environment variable is required or please enter your personal Gemini API key in your Profile settings.");
+  }
+
+  let lastErr: any;
+  for (let i = 0; i < candidateKeys.length; i++) {
+    try {
+      return await runner(createGeminiClient(candidateKeys[i]));
+    } catch (err: any) {
+      lastErr = err;
+      const classified = classifyAiError(err, "gemini");
+      const hasNextKey = i < candidateKeys.length - 1;
+      if (
+        hasNextKey &&
+        (classified.code === "INVALID_API_KEY" || classified.code === "QUOTA_EXCEEDED")
+      ) {
+        console.warn(
+          `Personal Gemini key failed (${classified.code}); falling back to server GEMINI_API_KEY.`
+        );
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
 }
 
 let globalGeminiQuotaCooldownUntil = 0;
@@ -1860,7 +1993,10 @@ async function getGroqResponse(prompt: string, deadlineMs?: number): Promise<str
 
   const groqCandidateModels = [
     "llama-3.3-70b-versatile",
+    "qwen/qwen3.8-27b",
     "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
   ];
 
   let lastError: AiServiceError | null = null;
@@ -1969,7 +2105,7 @@ app.post("/api/chat", requireAuth, async (req, res) => {
     }
   }
 
-  const geminiKey = getGeminiApiKey();
+  const geminiKey = getGeminiApiKey(req);
   const groqKeys = getGroqApiKeys();
 
   // Fail fast with clear 503 before consuming user quota if no provider is configured
@@ -1995,20 +2131,21 @@ app.post("/api/chat", requireAuth, async (req, res) => {
 
   if (geminiKey) {
     try {
-      const ai = getGeminiClient(req);
       const parts: any[] = [];
       if (parsedImage) {
         parts.push({ inlineData: parsedImage });
       }
       parts.push({ text: prompt });
 
-      const response = await generateContentWithRetry(
-        ai,
-        {
-          model: "gemini-2.5-flash",
-          contents: { parts },
-        },
-        deadlineMs
+      const response = await runWithGeminiFallback(req, (ai) =>
+        generateContentWithRetry(
+          ai,
+          {
+            model: "gemini-2.5-flash",
+            contents: { parts },
+          },
+          deadlineMs
+        )
       );
       if (response?.text && response.text.trim()) {
         return res.status(200).json({ text: response.text });
@@ -2122,26 +2259,27 @@ function getFallbackNews() {
 
 let cachedNewsData: { data: any[]; expiresAt: number } | null = null;
 
-app.get("/api/cbse-news", requireAuth, async (_req, res) => {
+app.get("/api/cbse-news", requireAuth, async (req, res) => {
   const now = Date.now();
   if (cachedNewsData && now < cachedNewsData.expiresAt) {
     return res.json(cachedNewsData.data);
   }
-  if (now < globalSearchGroundingCooldownUntil || !getGeminiApiKey()) {
+  if (now < globalSearchGroundingCooldownUntil || !getGeminiApiKey(req)) {
     return res.json(getFallbackNews());
   }
 
   try {
-    const ai = getGeminiClient(_req);
     const prompt = `Get the latest 3 important CBSE Class 10 Board Exam official news from cbse.gov.in. Output ONLY a valid JSON array of objects with keys "title" (string, max 60 chars) and "isNew" (boolean).`;
-    const response = await generateContentWithRetry(
-      ai,
-      {
-        model: "gemini-2.5-flash",
-        contents: prompt,
-        config: { tools: [{ googleSearch: {} }] },
-      },
-      Date.now() + SERVERLESS_TOTAL_BUDGET_MS
+    const response = await runWithGeminiFallback(req, (ai) =>
+      generateContentWithRetry(
+        ai,
+        {
+          model: "gemini-2.5-flash",
+          contents: prompt,
+          config: { tools: [{ googleSearch: {} }] },
+        },
+        Date.now() + SERVERLESS_TOTAL_BUDGET_MS
+      )
     );
 
     let text = (response?.text || "")
@@ -2250,7 +2388,7 @@ app.post("/api/check-answer-image", requireAuth, async (req, res) => {
     }
   }
 
-  const geminiKey = getGeminiApiKey();
+  const geminiKey = getGeminiApiKey(req);
   const groqKeys = getGroqApiKeys();
 
   if (!geminiKey && (parsedImage || groqKeys.length === 0)) {
@@ -2283,32 +2421,33 @@ Return ONLY strict JSON:
 
   if (geminiKey) {
     try {
-      const aiClient = getGeminiClient();
       const parts: any[] = [];
       if (parsedImage) {
         parts.push({ inlineData: parsedImage });
       }
       parts.push({ text: evalPrompt });
 
-      const apiResponse = await generateContentWithRetry(
-        aiClient,
-        {
-          model: "gemini-2.5-flash",
-          contents: { parts },
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                feedback: { type: Type.STRING },
-                score: { type: Type.INTEGER },
-                isCorrect: { type: Type.BOOLEAN },
+      const apiResponse = await runWithGeminiFallback(req, (aiClient) =>
+        generateContentWithRetry(
+          aiClient,
+          {
+            model: "gemini-2.5-flash",
+            contents: { parts },
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  feedback: { type: Type.STRING },
+                  score: { type: Type.INTEGER },
+                  isCorrect: { type: Type.BOOLEAN },
+                },
+                required: ["feedback", "score", "isCorrect"],
               },
-              required: ["feedback", "score", "isCorrect"],
             },
           },
-        },
-        deadlineMs
+          deadlineMs
+        )
       );
 
       const cleanJson = (apiResponse?.text || "")
@@ -3249,7 +3388,7 @@ app.post("/api/generate-planner", requireAuth, async (req, res) => {
     ? JSON.stringify(body.mistakes.slice(0, 8)).slice(0, 2000)
     : "[]";
 
-  const geminiKey = getGeminiApiKey();
+  const geminiKey = getGeminiApiKey(req);
   const groqKeys = getGroqApiKeys();
 
   if (!geminiKey && groqKeys.length === 0) {
@@ -3282,15 +3421,16 @@ Return STRICT JSON: {"weeklyPlan":[{"dayIndex":0,"dayName":"Today","tasks":[{"id
 
   if (geminiKey) {
     try {
-      const aiClient = getGeminiClient(req);
-      const apiResponse = await generateContentWithRetry(
-        aiClient,
-        {
-          model: "gemini-3.1-flash-lite",
-          contents: prompt,
-          config: { responseMimeType: "application/json" },
-        },
-        deadlineMs
+      const apiResponse = await runWithGeminiFallback(req, (aiClient) =>
+        generateContentWithRetry(
+          aiClient,
+          {
+            model: "gemini-3.1-flash-lite",
+            contents: prompt,
+            config: { responseMimeType: "application/json" },
+          },
+          deadlineMs
+        )
       );
       const jsonText = (apiResponse?.text || "")
         .trim()

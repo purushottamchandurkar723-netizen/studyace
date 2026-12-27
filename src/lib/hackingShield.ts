@@ -51,6 +51,54 @@ async function resolveClientAuthToken(): Promise<string | null> {
   return null;
 }
 
+let pendingGuestTokenPromise: Promise<string | null> | null = null;
+
+async function ensureGuestSessionToken(): Promise<string | null> {
+  if (pendingGuestTokenPromise) {
+    return pendingGuestTokenPromise;
+  }
+  pendingGuestTokenPromise = (async () => {
+    try {
+      const selectedClass = (() => {
+        try {
+          return localStorage.getItem('vidypath_selected_class') || 'CBSE Class 10';
+        } catch {
+          return 'CBSE Class 10';
+        }
+      })();
+      const res = await fetch('/api/auth/guest', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getHackingShieldHeaders(),
+        },
+        body: JSON.stringify({ classVal: selectedClass }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (data?.token && typeof data.token === 'string') {
+        try {
+          localStorage.setItem('vidypath_session_token', data.token);
+        } catch {}
+        return data.token;
+      }
+    } catch {
+      // Ignore network errors when provisioning guest session
+    } finally {
+      pendingGuestTokenPromise = null;
+    }
+    return null;
+  })();
+  return pendingGuestTokenPromise;
+}
+
+function getRequestPath(url: RequestInfo | URL): string {
+  if (typeof url === 'string') return url;
+  if (url instanceof URL) return url.pathname;
+  return url.url || '';
+}
+
 export async function secureFetch(
   url: RequestInfo | URL,
   options: RequestInit = {}
@@ -106,6 +154,17 @@ export async function secureFetch(
       }
     } catch {
       // Return original 401 response if forced refresh fails
+    }
+  } else if (res.status === 401 && !auth?.currentUser && !getRequestPath(url).includes('/api/auth/')) {
+    const guestToken = await ensureGuestSessionToken();
+    if (guestToken) {
+      headers.set('Authorization', `Bearer ${guestToken}`);
+      headers.set('x-session-token', guestToken);
+      return fetch(url, {
+        ...options,
+        credentials: options.credentials || 'include',
+        headers,
+      });
     }
   }
 
