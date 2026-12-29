@@ -10,3 +10,4 @@ coverage/
 AUDIT.md
 data/
 DRAFT_firestore.rules
+.vercel
