@@ -651,7 +651,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           userRef,
           async (docSnap) => {
             if (!mounted) return;
-            // Defer snapshot creation/eviction while explicit sign-in / sign-up is finishing its write
             if (completingAuthRef.current) {
               return;
             }
@@ -702,7 +701,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
             }
 
-            // Merge server-authoritative plan entitlement if present for this UID
             if (serverEntitlementRef.current?.uid === u.uid) {
               const ent = serverEntitlementRef.current;
               if (ent.plan) resolvedProfile.plan = ent.plan;
@@ -737,8 +735,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               emailVerified: Boolean(u.emailVerified),
             });
           },
-          () => {
-            if (mounted) setLoading(false);
+          (error) => {
+            if (!mounted) return;
+            console.warn('[AuthContext] Firestore permission or sync notice:', error?.message);
+            const cachedSession = getStoredSession();
+            if (cachedSession?.profile) {
+              setProfile(cachedSession.profile);
+            } else {
+              const cleanEmail = (u.email || '').toLowerCase();
+              const isOwner = Boolean(u.emailVerified && OWNER_EMAILS.includes(cleanEmail));
+              setProfile({
+                name: u.displayName || 'Bright Scholar',
+                class: selectedClass || 'CBSE Class 10',
+                school: '',
+                photoURL: u.photoURL || '🦊',
+                level: 'average',
+                time: 60,
+                secondLanguage: 'hindi',
+                streak: { count: 1, lastActiveDate: new Date().toISOString() },
+                role: isOwner ? 'owner' : 'student',
+                plan: 'free',
+                isOnboarded: true,
+              });
+            }
+            setLoading(false);
           }
         );
       } else {
